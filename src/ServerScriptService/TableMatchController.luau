@@ -8,6 +8,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local CosmeticCatalog = require(Shared:WaitForChild("CosmeticCatalog"))
 local GadgetCatalog = require(Shared:WaitForChild("GadgetCatalog"))
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
@@ -39,6 +40,8 @@ export type SeatContestant = {
 	knownPod: string?,
 	xrayActive: boolean,
 	revivedOnce: boolean,
+	bountyActive: boolean,
+	chairSkinId: string,
 }
 
 export type TableMatch = {
@@ -46,6 +49,7 @@ export type TableMatch = {
 	lobbySpawn: Vector3,
 	active: boolean,
 	round: number,
+	modifierId: string,
 	phase: string,
 	contestants: { SeatContestant },
 	pods: { string },
@@ -56,6 +60,7 @@ export type TableMatch = {
 	cellsRevealed: boolean,
 	overtimeTriggered: boolean,
 	cowardCheckUsed: boolean,
+	spectatorPredictions: { [string]: string },
 	pendingAction: {
 		kind: string,
 		actorId: string,
@@ -97,8 +102,9 @@ local function makePodBatch(): { string }
 	return batch
 end
 
-local function drawCell(allowSuper: boolean): (number, boolean)
-	if allowSuper and math.random() < GameConfig.SUPER_CELL_CHANCE then
+local function drawCell(allowSuper: boolean, superMult: number?): (number, boolean)
+	local rate = GameConfig.SUPER_CELL_CHANCE * (superMult or 1.0)
+	if allowSuper and math.random() < rate then
 		return 0, true -- Super Cell -> auto-snaps hand to 21 GW!
 	end
 	local idx = math.random(1, #GameConfig.CELL_VALUES)
@@ -111,6 +117,7 @@ function TableMatchController.new(arena: ArenaBuilder.ArenaRig, lobbySpawn: Vect
 		lobbySpawn = lobbySpawn,
 		active = false,
 		round = 1,
+		modifierId = "STANDARD",
 		phase = "IDLE",
 		contestants = {},
 		pods = {},
@@ -121,6 +128,7 @@ function TableMatchController.new(arena: ArenaBuilder.ArenaRig, lobbySpawn: Vect
 		cellsRevealed = false,
 		overtimeTriggered = false,
 		cowardCheckUsed = false,
+		spectatorPredictions = {},
 		pendingAction = nil,
 		pendingSurvival = nil,
 		onMatchFinished = nil,
@@ -211,6 +219,7 @@ function TableMatchController:UpdateArenaBillboards()
 			local isTurn = (self.phase == "CHARGE_TURN" and self.contestants[self.currentTurnIdx] == found)
 			local isCtrl = (self.phase == "TURRET_AIM" and self.turretControllerId == found.id)
 			seatRig.statusLabel.Text = found.name
+				.. (if found.bountyActive and not found.eliminated then " [🎯 BOUNTY]" else "")
 				.. (if found.eliminated then " [OUT]" elseif isCtrl then " [TURRET]" elseif isTurn then " [TURN]" elseif found.clamped then " [CLAMPED]" else "")
 			if found.eliminated then
 				seatRig.chargeLabel.Text = "OFFLINE"
@@ -226,12 +235,15 @@ function TableMatchController:UpdateArenaBillboards()
 			seatRig.heartsLabel.Text = string.rep("❤️", math.max(0, found.hearts))
 				.. string.rep("🖤", math.max(0, found.maxHearts - found.hearts))
 			seatRig.shieldDome.Transparency = if found.shield and not found.eliminated then 0.55 else 1
+			local chairSkin = CosmeticCatalog.CHAIRS[found.chairSkinId]
+			local defaultRing = if chairSkin then chairSkin.ringColor else Color3.fromRGB(34, 197, 94)
 			seatRig.ringPart.Color = if found.eliminated
 				then Color3.fromRGB(127, 29, 29)
+				elseif found.bountyActive then Color3.fromRGB(239, 68, 68)
 				elseif isCtrl then Color3.fromRGB(250, 204, 21)
 				elseif isTurn then Color3.fromRGB(56, 189, 248)
 				elseif found.reflector then Color3.fromRGB(244, 63, 94)
-				else Color3.fromRGB(34, 197, 94)
+				else defaultRing
 		end
 	end
 end
@@ -273,6 +285,7 @@ function TableMatchController:SyncAllClients()
 					shield = c.shield,
 					reflector = c.reflector,
 					overcharge2X = c.overcharge2X,
+					bountyActive = c.bountyActive,
 					knownPod = if c.id == viewer.id then c.knownPod else nil,
 				})
 			end
@@ -284,22 +297,29 @@ function TableMatchController:SyncAllClients()
 				end
 			end
 
+			local modMeta = (GameConfig.ROUND_MODIFIERS :: any)[self.modifierId] or GameConfig.ROUND_MODIFIERS.STANDARD
+			local hidePods = (self.modifierId == "BLACKOUT_CORE" and not viewer.xrayActive)
 			local activeTurnC = self.contestants[self.currentTurnIdx]
 			remotes.StateUpdate:FireClient(viewer.player, {
 				inMatch = self.active,
 				arenaId = self.arena.arenaId,
 				arenaCenter = self.arena.center,
 				round = self.round,
+				modifierId = self.modifierId,
+				modifierName = modMeta.name,
+				modifierDesc = modMeta.shortDesc,
 				phase = self.phase,
 				viewerId = viewer.id,
 				viewerSeatIndex = viewer.seatIndex,
 				activeTurnId = if activeTurnC then activeTurnC.id else nil,
 				turretControllerId = self.turretControllerId,
-				livePods = live,
-				dudPods = dud,
+				livePods = if hidePods then -1 else live,
+				dudPods = if hidePods then -1 else dud,
 				canDrainCore = not self.drainCoreUsed,
 				turretBonusDmg = self.turretBonusDmg,
 				hasOddsTracker = MonetizationService.HasGamepass(viewer.player, "POD_ODDS_TRACKER"),
+				serverBoostActive = PlayerDataService.IsServerBoostActive(),
+				myPrediction = self.spectatorPredictions[viewer.id],
 				xrayPods = nextThree,
 				overtime = self.overtimeTriggered,
 				players = playersSnap,
@@ -505,6 +525,27 @@ function TableMatchController:ApplyMonetizationPower(player: Player, productKey:
 		end
 		self:SyncAllClients()
 		return true
+	elseif productKey == "REVENGE_BOUNTY" then
+		-- Paint a crimson +75 Volts Bounty marker on the healthiest rival at the table!
+		local bestTarget: SeatContestant? = nil
+		for _, rival in ipairs(self:GetAlive()) do
+			if rival.id ~= actor.id and not rival.bountyActive then
+				if not bestTarget or rival.hearts > bestTarget.hearts then
+					bestTarget = rival
+				end
+			end
+		end
+		if not bestTarget then
+			return false
+		end
+		bestTarget.bountyActive = true
+		self:BroadcastToast(
+			string.format("🎯 %s PLACED A +%d VOLTS BOUNTY ON %s! ZAP THEM!", actor.name, GameConfig.BOUNTY_BONUS_VOLTS, bestTarget.name),
+			Color3.fromRGB(239, 68, 68)
+		)
+		self:BroadcastFX({ kind = "BOUNTY", seatIndex = bestTarget.seatIndex })
+		self:SyncAllClients()
+		return true
 	end
 
 	return false
@@ -521,6 +562,20 @@ function TableMatchController:HandleClientAction(player: Player, payload: { [str
 		if self.pendingSurvival and self.pendingSurvival.playerId == actor.id then
 			self.pendingSurvival.choice = "SKIP"
 			self.pendingSurvival.resolved = true
+		end
+		return
+	end
+
+	if actionType == "PREDICT_WINNER" and actor.eliminated and type(payload.targetId) == "string" then
+		local picked = self:GetContestant(payload.targetId)
+		if picked and not picked.eliminated then
+			self.spectatorPredictions[actor.id] = picked.id
+			Remotes.Get().BannerToast:FireClient(
+				player,
+				"🔮 FREE PREDICTION LOCKED: " .. picked.name .. " (+25 Volts if they win Turret Control!)",
+				Color3.fromRGB(56, 189, 248)
+			)
+			self:SyncAllClients()
 		end
 		return
 	end
@@ -695,7 +750,8 @@ function TableMatchController:FireTurret(shooter: SeatContestant, target: SeatCo
 	for _, c in ipairs(self.contestants) do
 		c.knownPod = nil
 	end
-	local dmg = 1 + (if shooter.overcharge2X then 1 else 0) + self.turretBonusDmg
+	local modBonus = if self.modifierId == "DOUBLE_SURGE" then 1 else 0
+	local dmg = 1 + (if shooter.overcharge2X then 1 else 0) + self.turretBonusDmg + modBonus
 	shooter.overcharge2X = false
 
 	if pod == "LIVE" then
@@ -709,6 +765,24 @@ function TableMatchController:FireTurret(shooter: SeatContestant, target: SeatCo
 			self:BroadcastFX({ kind = "LIVE_ZAP", seatIndex = finalTarget.seatIndex, damage = dmg })
 			self:BroadcastToast(string.format("⚡ LIVE SURGE! %s -%d HEART!", finalTarget.name, dmg), Color3.fromRGB(239, 68, 68))
 
+			-- Council v2.0 Modifier: CHAIN SPARK (35% chance to arc -1 Heart splash to an unshielded neighbor!)
+			if self.modifierId == "CHAIN_SPARK" and math.random() < 0.35 then
+				local neighbors: { SeatContestant } = {}
+				for _, nb in ipairs(self:GetAlive()) do
+					if nb.id ~= finalTarget.id and not nb.shield then
+						table.insert(neighbors, nb)
+					end
+				end
+				if #neighbors > 0 then
+					local splash = neighbors[math.random(1, #neighbors)]
+					splash.hearts = math.max(0, splash.hearts - 1)
+					if splash.hearts <= 0 then
+						splash.eliminated = true
+					end
+					self:BroadcastToast("⚡ CHAIN SPARK! Stray arc clipped " .. splash.name .. " (-1 Heart)!", Color3.fromRGB(249, 115, 22))
+				end
+			end
+
 			if finalTarget.hearts <= 0 then
 				-- Second-Chance Defib Revive Window for Human Players!
 				local revived = false
@@ -719,9 +793,14 @@ function TableMatchController:FireTurret(shooter: SeatContestant, target: SeatCo
 					finalTarget.eliminated = true
 					self:BroadcastToast("💀 " .. finalTarget.name .. " WAS ELIMINATED!", Color3.fromRGB(239, 68, 68))
 					if shooter.player and shooter.id ~= finalTarget.id then
+						local bonus = if finalTarget.bountyActive then GameConfig.BOUNTY_BONUS_VOLTS else 0
+						if finalTarget.bountyActive then
+							finalTarget.bountyActive = false
+							self:BroadcastToast("🎯 BOUNTY CLAIMED! " .. shooter.name .. " collected +" .. tostring(bonus) .. " Bonus Volts!", Color3.fromRGB(250, 204, 21))
+						end
 						PlayerDataService.AddVolts(
 							shooter.player,
-							GameConfig.VOLTS_PER_ELIMINATION,
+							GameConfig.VOLTS_PER_ELIMINATION + bonus,
 							MonetizationService.HasGamepass(shooter.player, "VIP_HIGH_VOLTAGE")
 						)
 					end
@@ -778,6 +857,13 @@ function TableMatchController:RunRound()
 	self.turretBonusDmg = 0
 	self.drainCoreUsed = false
 	self.cowardCheckUsed = false
+	self.spectatorPredictions = {}
+	if self.round <= 1 then
+		self.modifierId = "STANDARD"
+	else
+		self.modifierId = GameConfig.MODIFIER_ORDER[math.random(1, #GameConfig.MODIFIER_ORDER)]
+	end
+	local modMeta = (GameConfig.ROUND_MODIFIERS :: any)[self.modifierId] or GameConfig.ROUND_MODIFIERS.STANDARD
 	self.pods = makePodBatch()
 
 	for _, c in ipairs(self.contestants) do
@@ -810,7 +896,8 @@ function TableMatchController:RunRound()
 	end
 
 	local live, dud = self:GetPodCounts()
-	self:BroadcastToast(string.format("⚡ ROUND %d — %d LIVE · %d DUD PLASMA PODS LOADED!", self.round, live, dud), Color3.fromRGB(234, 179, 8))
+	local podText = if self.modifierId == "BLACKOUT_CORE" then "?? LIVE · ?? DUD (BLACKOUT!)" else string.format("%d LIVE · %d DUD", live, dud)
+	self:BroadcastToast(string.format("⚡ R%d [%s] — %s", self.round, modMeta.name, podText), modMeta.color)
 	self:SyncAllClients()
 	task.wait(1.6)
 
@@ -883,7 +970,8 @@ function TableMatchController:RunRound()
 			if action.type == "USE_GADGET" and type(action.gadgetIndex) == "number" then
 				self:UseGadget(c, action.gadgetIndex, action.targetId)
 			elseif action.type == "CHARGE" then
-				local val, isSuper = drawCell(true)
+				local superMult = if self.modifierId == "SUPER_STORM" then 3.0 else 1.0
+				local val, isSuper = drawCell(true, superMult)
 				if isSuper then
 					local need = math.max(1, GameConfig.MAX_CHARGE - sumCells(c.cells))
 					table.insert(c.cells, need)
@@ -958,6 +1046,25 @@ function TableMatchController:RunRound()
 		end
 	else
 		self:BroadcastToast(string.format("🎯 %s WINS (%d GW) — TURRET CONTROL!", winner.name, best), Color3.fromRGB(34, 197, 94))
+	end
+
+	-- Reward eliminated spectators who made a correct FREE round-winner prediction!
+	for spectatorId, predictedWinnerId in pairs(self.spectatorPredictions) do
+		if predictedWinnerId == winner.id then
+			local spec = self:GetContestant(spectatorId)
+			if spec and spec.player and spec.player.Parent then
+				PlayerDataService.AddVolts(
+					spec.player,
+					GameConfig.SPECTATOR_PREDICT_REWARD_VOLTS,
+					MonetizationService.HasGamepass(spec.player, "VIP_HIGH_VOLTAGE")
+				)
+				Remotes.Get().BannerToast:FireClient(
+					spec.player,
+					string.format("🔮 PREDICTION HIT! +%d FREE VOLTS!", GameConfig.SPECTATOR_PREDICT_REWARD_VOLTS),
+					Color3.fromRGB(34, 197, 94)
+				)
+			end
+		end
 	end
 
 	self.phase = "TURRET_AIM"
@@ -1059,6 +1166,8 @@ function TableMatchController:StartMatch(humans: { Player }, totalSeats: number)
 		local p = humans[i]
 		local isVip = MonetizationService.HasGamepass(p, "VIP_HIGH_VOLTAGE")
 		local hasStarterShield = MonetizationService.HasGamepass(p, "EXTRA_GADGET_SLOT")
+		local profile = PlayerDataService.GetProfile(p)
+		local chairSkinId = if isVip and profile.EquippedChair == "CYBER_BLUE" then "SOLAR_VIP" else profile.EquippedChair
 		local maxH = GameConfig.STARTING_HEARTS + (if isVip then GameConfig.VIP_BONUS_HEARTS else 0)
 		local entry: SeatContestant = {
 			id = "p_" .. tostring(p.UserId),
@@ -1082,6 +1191,8 @@ function TableMatchController:StartMatch(humans: { Player }, totalSeats: number)
 			knownPod = nil,
 			xrayActive = false,
 			revivedOnce = false,
+			bountyActive = false,
+			chairSkinId = chairSkinId,
 		}
 		table.insert(self.contestants, entry)
 		self:SeatPlayer(p, self.arena.seats[i])
@@ -1114,6 +1225,8 @@ function TableMatchController:StartMatch(humans: { Player }, totalSeats: number)
 			knownPod = nil,
 			xrayActive = false,
 			revivedOnce = false,
+			bountyActive = false,
+			chairSkinId = "CYBER_BLUE",
 		})
 		botCounter += 1
 	end

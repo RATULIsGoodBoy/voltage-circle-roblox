@@ -24,6 +24,129 @@
       </Properties>
         <Item class="ModuleScript" referent="RBX0011">
           <Properties>
+            <string name="Name">CosmeticCatalog</string>
+            <ProtectedString name="Source"><![CDATA[--!strict
+-- CosmeticCatalog.luau
+-- Chair Skins, Tesla Beam FX, and Win-Milestone Rank Titles (Volts & VIP progression sinks)
+
+export type ChairSkinMeta = {
+	id: string,
+	name: string,
+	voltsCost: number,
+	vipFree: boolean,
+	ringColor: Color3,
+	frameColor: Color3,
+}
+
+export type BeamSkinMeta = {
+	id: string,
+	name: string,
+	voltsCost: number,
+	beamColor: Color3,
+}
+
+export type RankTier = {
+	minWins: number,
+	title: string,
+	color: Color3,
+}
+
+local CosmeticCatalog = {}
+
+CosmeticCatalog.CHAIRS = {
+	CYBER_BLUE = {
+		id = "CYBER_BLUE",
+		name = "Cyber Blue",
+		voltsCost = 0,
+		vipFree = false,
+		ringColor = Color3.fromRGB(56, 189, 248),
+		frameColor = Color3.fromRGB(24, 30, 44),
+	},
+	MOLTEN_CORE = {
+		id = "MOLTEN_CORE",
+		name = "Molten Core",
+		voltsCost = 450,
+		vipFree = false,
+		ringColor = Color3.fromRGB(249, 115, 22),
+		frameColor = Color3.fromRGB(48, 22, 16),
+	},
+	EMERALD_MATRIX = {
+		id = "EMERALD_MATRIX",
+		name = "Emerald Matrix",
+		voltsCost = 650,
+		vipFree = false,
+		ringColor = Color3.fromRGB(34, 197, 94),
+		frameColor = Color3.fromRGB(16, 40, 28),
+	},
+	VOID_MONARCH = {
+		id = "VOID_MONARCH",
+		name = "Void Monarch",
+		voltsCost = 1200,
+		vipFree = false,
+		ringColor = Color3.fromRGB(168, 85, 247),
+		frameColor = Color3.fromRGB(32, 18, 48),
+	},
+	SOLAR_VIP = {
+		id = "SOLAR_VIP",
+		name = "Solar VIP Throne",
+		voltsCost = 2500,
+		vipFree = true,
+		ringColor = Color3.fromRGB(250, 204, 21),
+		frameColor = Color3.fromRGB(54, 40, 12),
+	},
+} :: { [string]: ChairSkinMeta }
+
+CosmeticCatalog.BEAMS = {
+	PLASMA_RED = {
+		id = "PLASMA_RED",
+		name = "Plasma Crimson",
+		voltsCost = 0,
+		beamColor = Color3.fromRGB(239, 68, 68),
+	},
+	ARC_CYAN = {
+		id = "ARC_CYAN",
+		name = "Tesla Arc Cyan",
+		voltsCost = 350,
+		beamColor = Color3.fromRGB(56, 189, 248),
+	},
+	VENOM_GREEN = {
+		id = "VENOM_GREEN",
+		name = "Bio-Surge Green",
+		voltsCost = 600,
+		beamColor = Color3.fromRGB(34, 197, 94),
+	},
+	GOLD_OVERDRIVE = {
+		id = "GOLD_OVERDRIVE",
+		name = "Solar Overdrive",
+		voltsCost = 1100,
+		beamColor = Color3.fromRGB(250, 204, 21),
+	},
+} :: { [string]: BeamSkinMeta }
+
+CosmeticCatalog.RANK_TIERS = {
+	{ minWins = 0, title = "SPARK", color = Color3.fromRGB(148, 163, 184) },
+	{ minWins = 3, title = "VOLT RUNNER", color = Color3.fromRGB(56, 189, 248) },
+	{ minWins = 10, title = "SURGE MASTER", color = Color3.fromRGB(34, 197, 94) },
+	{ minWins = 25, title = "TESLA TITAN", color = Color3.fromRGB(168, 85, 247) },
+	{ minWins = 50, title = "OVERLORD", color = Color3.fromRGB(250, 204, 21) },
+} :: { RankTier }
+
+function CosmeticCatalog.GetRankForWins(wins: number): RankTier
+	local best = CosmeticCatalog.RANK_TIERS[1]
+	for _, tier in ipairs(CosmeticCatalog.RANK_TIERS) do
+		if wins >= tier.minWins then
+			best = tier
+		end
+	end
+	return best
+end
+
+return CosmeticCatalog
+]]></ProtectedString>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="RBX0012">
+          <Properties>
             <string name="Name">GadgetCatalog</string>
             <ProtectedString name="Source"><![CDATA[--!strict
 -- GadgetCatalog.luau
@@ -155,7 +278,7 @@ return GadgetCatalog
 ]]></ProtectedString>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="RBX0012">
+        <Item class="ModuleScript" referent="RBX0013">
           <Properties>
             <string name="Name">GameConfig</string>
             <ProtectedString name="Source"><![CDATA[--!strict
@@ -195,6 +318,9 @@ local GameConfig = {
 	VOLTS_PER_ROUND_SURVIVED = 15,
 	VOLTS_PER_ELIMINATION = 35,
 	VOLTS_PER_WIN = 120,
+	SPECTATOR_PREDICT_REWARD_VOLTS = 25, -- Free 0-cost prediction bonus so spectators stay engaged!
+	BOUNTY_BONUS_VOLTS = 75, -- Extra Volts awarded for eliminating a Bounty-marked rival
+	SERVER_BOOST_DURATION_SEC = 900, -- 15-minute Server-Wide 2X Volts party boost
 	VIP_VOLTS_MULTIPLIER = 1.5,
 	DAILY_LOGIN_VOLTS = { 100, 150, 225, 300, 400, 550, 1000 },
 	COWARD_CHARGE_THRESHOLD = 16, -- Standing below 16 with 3+ players triggers Low-Power Surge Check
@@ -202,13 +328,48 @@ local GameConfig = {
 	-- Energy Cell Pool Values (1..10 GW, plus rare Super Cell = instant 21 GW!)
 	CELL_VALUES = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 10 },
 	SUPER_CELL_CHANCE = 0.04,
+
+	-- Council v2.0 Escalating Round Modifiers (Round 2+ keeps every round intense & clippable!)
+	MODIFIER_ORDER = { "DOUBLE_SURGE", "CHAIN_SPARK", "SUPER_STORM", "BLACKOUT_CORE", "STANDARD" },
+	ROUND_MODIFIERS = {
+		STANDARD = {
+			id = "STANDARD",
+			name = "STANDARD CORE",
+			shortDesc = "Closest to 21 GW commands the Tesla Turret!",
+			color = Color3.fromRGB(250, 204, 21),
+		},
+		DOUBLE_SURGE = {
+			id = "DOUBLE_SURGE",
+			name = "DOUBLE SURGE",
+			shortDesc = "All LIVE plasma blasts deal +1 extra Heart damage this round!",
+			color = Color3.fromRGB(239, 68, 68),
+		},
+		CHAIN_SPARK = {
+			id = "CHAIN_SPARK",
+			name = "CHAIN SPARK",
+			shortDesc = "LIVE blasts have a 35% chance to arc 1 splash damage to a neighbor!",
+			color = Color3.fromRGB(249, 115, 22),
+		},
+		SUPER_STORM = {
+			id = "SUPER_STORM",
+			name = "SUPER CELL STORM",
+			shortDesc = "3X chance to draw an instant 21 GW Super Cell!",
+			color = Color3.fromRGB(168, 85, 247),
+		},
+		BLACKOUT_CORE = {
+			id = "BLACKOUT_CORE",
+			name = "BLACKOUT CORE",
+			shortDesc = "Pod counts hidden on HUD — use Scanners or X-Ray Vision!",
+			color = Color3.fromRGB(56, 189, 248),
+		},
+	},
 }
 
 return GameConfig
 ]]></ProtectedString>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="RBX0013">
+        <Item class="ModuleScript" referent="RBX0014">
           <Properties>
             <string name="Name">MonetizationConfig</string>
             <ProtectedString name="Source"><![CDATA[--!strict
@@ -307,6 +468,39 @@ MonetizationConfig.PRODUCTS = {
 		category = "OP_POWER",
 		accentColor = Color3.fromRGB(239, 68, 68),
 	},
+	REVENGE_BOUNTY = {
+		key = "REVENGE_BOUNTY",
+		productId = 0,
+		robuxPrice = 19,
+		title = "REVENGE BOUNTY TARGET",
+		shortLabel = "🎯 BOUNTY +75V",
+		description = "Paint a crimson Bounty marker on the top rival — whoever eliminates them earns +75 Bonus Volts!",
+		icon = "🎯",
+		category = "OP_POWER",
+		accentColor = Color3.fromRGB(239, 68, 68),
+	},
+	SERVER_2X_VOLTS = {
+		key = "SERVER_2X_VOLTS",
+		productId = 0,
+		robuxPrice = 45,
+		title = "SERVER 2X VOLTS PARTY",
+		shortLabel = "🎉 2X SERVER",
+		description = "Activates a 15-minute 2X VOLTS boost for EVERY player in the server with a shoutout banner!",
+		icon = "🎉",
+		category = "OP_POWER",
+		accentColor = Color3.fromRGB(168, 85, 247),
+	},
+	STARTER_PACK = {
+		key = "STARTER_PACK",
+		productId = 0,
+		robuxPrice = 79,
+		title = "HIGH-VOLTAGE STARTER PACK",
+		shortLabel = "🎁 STARTER PACK",
+		description = "Instant +2 Free Revive Tickets, +1,000 Volts, and the Molten Core Chair Skin!",
+		icon = "🎁",
+		category = "OP_POWER",
+		accentColor = Color3.fromRGB(34, 197, 94),
+	},
 } :: { [string]: DevProductMeta }
 
 -- Permanent Gamepasses for steady recurring Robux revenue
@@ -353,7 +547,7 @@ return MonetizationConfig
 ]]></ProtectedString>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="RBX0014">
+        <Item class="ModuleScript" referent="RBX0015">
           <Properties>
             <string name="Name">Remotes</string>
             <ProtectedString name="Source"><![CDATA[--!strict
@@ -431,7 +625,7 @@ return Remotes
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-      <Item class="ModuleScript" referent="RBX0015">
+      <Item class="ModuleScript" referent="RBX0016">
         <Properties>
           <string name="Name">ArenaBuilder</string>
           <ProtectedString name="Source"><![CDATA[--!strict
@@ -890,7 +1084,7 @@ return ArenaBuilder
 ]]></ProtectedString>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="RBX0016">
+      <Item class="ModuleScript" referent="RBX0017">
         <Properties>
           <string name="Name">BotBrain</string>
           <ProtectedString name="Source"><![CDATA[--!strict
@@ -1086,13 +1280,15 @@ return BotBrain
 ]]></ProtectedString>
         </Properties>
       </Item>
-      <Item class="Script" referent="RBX0017">
+      <Item class="Script" referent="RBX0018">
         <Properties>
           <string name="Name">Main</string>
           <ProtectedString name="Source"><![CDATA[--!strict
 -- Main.server.luau
--- Server bootstrapper for VOLTAGE CIRCLE (Roblox Multi-Table Survival Arena)
+-- Server bootstrapper for VOLTAGE CIRCLE v2.0 (Council Edition)
+-- Includes per-player RemoteEvent rate limiting & payload sanitization for 300+ CCU anti-exploit safety.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -1123,9 +1319,29 @@ end)
 -- 4. Start Multi-Table Auto-Matchmaking
 MatchmakingService.Init(arenas, queuePads, lobbySpawn)
 
--- 5. Route Client Actions securely on Server
+-- 5. Anti-Exploit Sliding-Window Rate Limiter (max 8 actions/sec per player)
+local actionWindows: { [number]: { count: number, resetAt: number } } = {}
+Players.PlayerRemoving:Connect(function(player)
+	actionWindows[player.UserId] = nil
+end)
+
+local function isRateAllowed(player: Player): boolean
+	local now = os.clock()
+	local w = actionWindows[player.UserId]
+	if not w or now >= w.resetAt then
+		actionWindows[player.UserId] = { count = 1, resetAt = now + 1.0 }
+		return true
+	end
+	w.count += 1
+	return w.count <= 8
+end
+
+-- 6. Route Client Actions securely on Server
 remotes.PlayerAction.OnServerEvent:Connect(function(player: Player, payload: any)
-	if type(payload) ~= "table" then
+	if not isRateAllowed(player) then
+		return
+	end
+	if type(payload) ~= "table" or type(payload.type) ~= "string" then
 		return
 	end
 	local act = payload.type
@@ -1141,6 +1357,9 @@ remotes.PlayerAction.OnServerEvent:Connect(function(player: Player, payload: any
 	elseif act == "BUY_GAMEPASS" and type(payload.gamepassKey) == "string" then
 		MonetizationService.PromptGamepass(player, payload.gamepassKey)
 		return
+	elseif act == "BUY_GLOBAL_PRODUCT" and type(payload.productKey) == "string" then
+		MonetizationService.PromptProduct(player, payload.productKey)
+		return
 	end
 
 	local ctrl = MatchmakingService.FindPlayerController(player)
@@ -1149,11 +1368,11 @@ remotes.PlayerAction.OnServerEvent:Connect(function(player: Player, payload: any
 	end
 end)
 
-print("[VOLTAGE CIRCLE] Server booted cleanly — 3 Arenas + Auto-Matchmaking + Monetization ready!")
+print("[VOLTAGE CIRCLE v2.0] Council Edition booted — 3 Arenas, Modifiers, Bounties, Cosmetics & Anti-Spam active!")
 ]]></ProtectedString>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="RBX0018">
+      <Item class="ModuleScript" referent="RBX0019">
         <Properties>
           <string name="Name">MatchmakingService</string>
           <ProtectedString name="Source"><![CDATA[--!strict
@@ -1438,7 +1657,7 @@ return MatchmakingService
 ]]></ProtectedString>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="RBX0019">
+      <Item class="ModuleScript" referent="RBX0020">
         <Properties>
           <string name="Name">MonetizationService</string>
           <ProtectedString name="Source"><![CDATA[--!strict
@@ -1505,6 +1724,19 @@ function MonetizationService.ArePaidRandomItemsRestricted(player: Player): boole
 	return if p then p.ArePaidRandomItemsRestricted else true
 end
 
+local function applyGlobalOrTablePower(player: Player, productKey: string): boolean
+	if productKey == "SERVER_2X_VOLTS" then
+		PlayerDataService.ActivateServerBoost(player.DisplayName)
+		return true
+	elseif productKey == "STARTER_PACK" then
+		return PlayerDataService.GrantStarterPack(player)
+	end
+	if grantCallback then
+		return grantCallback(player, productKey)
+	end
+	return false
+end
+
 -- Client clicks an OP Power or Survival button -> Server validates & prompts purchase
 function MonetizationService.PromptProduct(player: Player, productKey: string)
 	local meta = MonetizationConfig.PRODUCTS[productKey]
@@ -1515,8 +1747,8 @@ function MonetizationService.PromptProduct(player: Player, productKey: string)
 	-- Special F2P retention perk: if player has a Free Revive Ticket from Day 1 / Day 7 streak, let them use it!
 	if productKey == "EMERGENCY_REVIVE" then
 		local profile = PlayerDataService.GetProfile(player)
-		if profile.FreeReviveTickets > 0 and grantCallback then
-			local applied = grantCallback(player, productKey)
+		if profile.FreeReviveTickets > 0 then
+			local applied = applyGlobalOrTablePower(player, productKey)
 			if applied then
 				profile.FreeReviveTickets -= 1
 				Remotes.Get().BannerToast:FireClient(
@@ -1532,15 +1764,13 @@ function MonetizationService.PromptProduct(player: Player, productKey: string)
 	-- Studio Test Mode: if Creator hasn't pasted published Product IDs yet (productId == 0), grant immediately in Studio!
 	if meta.productId == 0 then
 		if RunService:IsStudio() then
-			if grantCallback then
-				local ok = grantCallback(player, productKey)
-				if ok then
-					Remotes.Get().BannerToast:FireClient(
-						player,
-						"[STUDIO TEST] Granted " .. meta.title .. " (" .. tostring(meta.robuxPrice) .. " R$)",
-						meta.accentColor
-					)
-				end
+			local ok = applyGlobalOrTablePower(player, productKey)
+			if ok then
+				Remotes.Get().BannerToast:FireClient(
+					player,
+					"[STUDIO TEST] Granted " .. meta.title .. " (" .. tostring(meta.robuxPrice) .. " R$)",
+					meta.accentColor
+				)
 			end
 		else
 			Remotes.Get().BannerToast:FireClient(
@@ -1616,10 +1846,8 @@ function MonetizationService.Init()
 		end
 
 		local granted = false
-		if grantCallback then
-			local ok, res = pcall(grantCallback, player, meta.key)
-			granted = (ok and res == true)
-		end
+		local ok, res = pcall(applyGlobalOrTablePower, player, meta.key)
+		granted = (ok and res == true)
 
 		if not granted then
 			-- If match ended mid-purchase, refund player in Volts + Free Revive Ticket so they never lose Robux value!
@@ -1643,7 +1871,7 @@ return MonetizationService
 ]]></ProtectedString>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="RBX0020">
+      <Item class="ModuleScript" referent="RBX0021">
         <Properties>
           <string name="Name">PlayerDataService</string>
           <ProtectedString name="Source"><![CDATA[--!strict
@@ -1666,6 +1894,10 @@ export type PlayerProfile = {
 	DailyStreak: number,
 	LastLoginDay: number,
 	FreeReviveTickets: number,
+	UnlockedChairs: { [string]: boolean },
+	EquippedChair: string,
+	EquippedBeam: string,
+	BoughtStarterPack: boolean,
 	ProcessedReceipts: { [string]: boolean },
 }
 
@@ -1677,6 +1909,7 @@ end)
 
 local PlayerDataService = {}
 local profiles: { [number]: PlayerProfile } = {}
+local serverBoostEndsAt = 0
 
 local function defaultProfile(): PlayerProfile
 	return {
@@ -1687,6 +1920,10 @@ local function defaultProfile(): PlayerProfile
 		DailyStreak = 0,
 		LastLoginDay = 0,
 		FreeReviveTickets = 1, -- Give every new player 1 free Revive Ticket so they feel the rush first!
+		UnlockedChairs = { CYBER_BLUE = true },
+		EquippedChair = "CYBER_BLUE",
+		EquippedBeam = "PLASMA_RED",
+		BoughtStarterPack = false,
 		ProcessedReceipts = {},
 	}
 end
@@ -1779,9 +2016,46 @@ function PlayerDataService.GetProfile(player: Player): PlayerProfile
 	return p
 end
 
+function PlayerDataService.IsServerBoostActive(): boolean
+	return os.clock() < serverBoostEndsAt
+end
+
+function PlayerDataService.ActivateServerBoost(buyerName: string)
+	local now = os.clock()
+	local base = if serverBoostEndsAt > now then serverBoostEndsAt else now
+	serverBoostEndsAt = base + GameConfig.SERVER_BOOST_DURATION_SEC
+	local remotes = Remotes.Get()
+	for _, p in ipairs(Players:GetPlayers()) do
+		remotes.BannerToast:FireClient(
+			p,
+			"🎉 " .. buyerName .. " ACTIVATED 15-MIN SERVER-WIDE 2X VOLTS PARTY BOOST!",
+			Color3.fromRGB(168, 85, 247)
+		)
+	end
+end
+
+function PlayerDataService.GrantStarterPack(player: Player): boolean
+	local profile = PlayerDataService.GetProfile(player)
+	profile.BoughtStarterPack = true
+	profile.FreeReviveTickets += 2
+	profile.Volts += 1000
+	profile.UnlockedChairs.MOLTEN_CORE = true
+	profile.EquippedChair = "MOLTEN_CORE"
+	syncLeaderstats(player, profile)
+	Remotes.Get().BannerToast:FireClient(
+		player,
+		"🎁 STARTER PACK UNLOCKED! +2 REVIVES · +1,000 VOLTS · MOLTEN CORE CHAIR!",
+		Color3.fromRGB(34, 197, 94)
+	)
+	return true
+end
+
 function PlayerDataService.AddVolts(player: Player, amount: number, isVip: boolean?)
 	local profile = PlayerDataService.GetProfile(player)
 	local mult = if isVip then GameConfig.VIP_VOLTS_MULTIPLIER else 1.0
+	if PlayerDataService.IsServerBoostActive() then
+		mult *= 2.0
+	end
 	profile.Volts += math.floor(amount * mult + 0.5)
 	syncLeaderstats(player, profile)
 end
@@ -1849,7 +2123,7 @@ return PlayerDataService
 ]]></ProtectedString>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="RBX0021">
+      <Item class="ModuleScript" referent="RBX0022">
         <Properties>
           <string name="Name">TableMatchController</string>
           <ProtectedString name="Source"><![CDATA[--!strict
@@ -1862,6 +2136,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local CosmeticCatalog = require(Shared:WaitForChild("CosmeticCatalog"))
 local GadgetCatalog = require(Shared:WaitForChild("GadgetCatalog"))
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
@@ -1893,6 +2168,8 @@ export type SeatContestant = {
 	knownPod: string?,
 	xrayActive: boolean,
 	revivedOnce: boolean,
+	bountyActive: boolean,
+	chairSkinId: string,
 }
 
 export type TableMatch = {
@@ -1900,6 +2177,7 @@ export type TableMatch = {
 	lobbySpawn: Vector3,
 	active: boolean,
 	round: number,
+	modifierId: string,
 	phase: string,
 	contestants: { SeatContestant },
 	pods: { string },
@@ -1910,6 +2188,7 @@ export type TableMatch = {
 	cellsRevealed: boolean,
 	overtimeTriggered: boolean,
 	cowardCheckUsed: boolean,
+	spectatorPredictions: { [string]: string },
 	pendingAction: {
 		kind: string,
 		actorId: string,
@@ -1951,8 +2230,9 @@ local function makePodBatch(): { string }
 	return batch
 end
 
-local function drawCell(allowSuper: boolean): (number, boolean)
-	if allowSuper and math.random() < GameConfig.SUPER_CELL_CHANCE then
+local function drawCell(allowSuper: boolean, superMult: number?): (number, boolean)
+	local rate = GameConfig.SUPER_CELL_CHANCE * (superMult or 1.0)
+	if allowSuper and math.random() < rate then
 		return 0, true -- Super Cell -> auto-snaps hand to 21 GW!
 	end
 	local idx = math.random(1, #GameConfig.CELL_VALUES)
@@ -1965,6 +2245,7 @@ function TableMatchController.new(arena: ArenaBuilder.ArenaRig, lobbySpawn: Vect
 		lobbySpawn = lobbySpawn,
 		active = false,
 		round = 1,
+		modifierId = "STANDARD",
 		phase = "IDLE",
 		contestants = {},
 		pods = {},
@@ -1975,6 +2256,7 @@ function TableMatchController.new(arena: ArenaBuilder.ArenaRig, lobbySpawn: Vect
 		cellsRevealed = false,
 		overtimeTriggered = false,
 		cowardCheckUsed = false,
+		spectatorPredictions = {},
 		pendingAction = nil,
 		pendingSurvival = nil,
 		onMatchFinished = nil,
@@ -2065,6 +2347,7 @@ function TableMatchController:UpdateArenaBillboards()
 			local isTurn = (self.phase == "CHARGE_TURN" and self.contestants[self.currentTurnIdx] == found)
 			local isCtrl = (self.phase == "TURRET_AIM" and self.turretControllerId == found.id)
 			seatRig.statusLabel.Text = found.name
+				.. (if found.bountyActive and not found.eliminated then " [🎯 BOUNTY]" else "")
 				.. (if found.eliminated then " [OUT]" elseif isCtrl then " [TURRET]" elseif isTurn then " [TURN]" elseif found.clamped then " [CLAMPED]" else "")
 			if found.eliminated then
 				seatRig.chargeLabel.Text = "OFFLINE"
@@ -2080,12 +2363,15 @@ function TableMatchController:UpdateArenaBillboards()
 			seatRig.heartsLabel.Text = string.rep("❤️", math.max(0, found.hearts))
 				.. string.rep("🖤", math.max(0, found.maxHearts - found.hearts))
 			seatRig.shieldDome.Transparency = if found.shield and not found.eliminated then 0.55 else 1
+			local chairSkin = CosmeticCatalog.CHAIRS[found.chairSkinId]
+			local defaultRing = if chairSkin then chairSkin.ringColor else Color3.fromRGB(34, 197, 94)
 			seatRig.ringPart.Color = if found.eliminated
 				then Color3.fromRGB(127, 29, 29)
+				elseif found.bountyActive then Color3.fromRGB(239, 68, 68)
 				elseif isCtrl then Color3.fromRGB(250, 204, 21)
 				elseif isTurn then Color3.fromRGB(56, 189, 248)
 				elseif found.reflector then Color3.fromRGB(244, 63, 94)
-				else Color3.fromRGB(34, 197, 94)
+				else defaultRing
 		end
 	end
 end
@@ -2127,6 +2413,7 @@ function TableMatchController:SyncAllClients()
 					shield = c.shield,
 					reflector = c.reflector,
 					overcharge2X = c.overcharge2X,
+					bountyActive = c.bountyActive,
 					knownPod = if c.id == viewer.id then c.knownPod else nil,
 				})
 			end
@@ -2138,22 +2425,29 @@ function TableMatchController:SyncAllClients()
 				end
 			end
 
+			local modMeta = (GameConfig.ROUND_MODIFIERS :: any)[self.modifierId] or GameConfig.ROUND_MODIFIERS.STANDARD
+			local hidePods = (self.modifierId == "BLACKOUT_CORE" and not viewer.xrayActive)
 			local activeTurnC = self.contestants[self.currentTurnIdx]
 			remotes.StateUpdate:FireClient(viewer.player, {
 				inMatch = self.active,
 				arenaId = self.arena.arenaId,
 				arenaCenter = self.arena.center,
 				round = self.round,
+				modifierId = self.modifierId,
+				modifierName = modMeta.name,
+				modifierDesc = modMeta.shortDesc,
 				phase = self.phase,
 				viewerId = viewer.id,
 				viewerSeatIndex = viewer.seatIndex,
 				activeTurnId = if activeTurnC then activeTurnC.id else nil,
 				turretControllerId = self.turretControllerId,
-				livePods = live,
-				dudPods = dud,
+				livePods = if hidePods then -1 else live,
+				dudPods = if hidePods then -1 else dud,
 				canDrainCore = not self.drainCoreUsed,
 				turretBonusDmg = self.turretBonusDmg,
 				hasOddsTracker = MonetizationService.HasGamepass(viewer.player, "POD_ODDS_TRACKER"),
+				serverBoostActive = PlayerDataService.IsServerBoostActive(),
+				myPrediction = self.spectatorPredictions[viewer.id],
 				xrayPods = nextThree,
 				overtime = self.overtimeTriggered,
 				players = playersSnap,
@@ -2359,6 +2653,27 @@ function TableMatchController:ApplyMonetizationPower(player: Player, productKey:
 		end
 		self:SyncAllClients()
 		return true
+	elseif productKey == "REVENGE_BOUNTY" then
+		-- Paint a crimson +75 Volts Bounty marker on the healthiest rival at the table!
+		local bestTarget: SeatContestant? = nil
+		for _, rival in ipairs(self:GetAlive()) do
+			if rival.id ~= actor.id and not rival.bountyActive then
+				if not bestTarget or rival.hearts > bestTarget.hearts then
+					bestTarget = rival
+				end
+			end
+		end
+		if not bestTarget then
+			return false
+		end
+		bestTarget.bountyActive = true
+		self:BroadcastToast(
+			string.format("🎯 %s PLACED A +%d VOLTS BOUNTY ON %s! ZAP THEM!", actor.name, GameConfig.BOUNTY_BONUS_VOLTS, bestTarget.name),
+			Color3.fromRGB(239, 68, 68)
+		)
+		self:BroadcastFX({ kind = "BOUNTY", seatIndex = bestTarget.seatIndex })
+		self:SyncAllClients()
+		return true
 	end
 
 	return false
@@ -2375,6 +2690,20 @@ function TableMatchController:HandleClientAction(player: Player, payload: { [str
 		if self.pendingSurvival and self.pendingSurvival.playerId == actor.id then
 			self.pendingSurvival.choice = "SKIP"
 			self.pendingSurvival.resolved = true
+		end
+		return
+	end
+
+	if actionType == "PREDICT_WINNER" and actor.eliminated and type(payload.targetId) == "string" then
+		local picked = self:GetContestant(payload.targetId)
+		if picked and not picked.eliminated then
+			self.spectatorPredictions[actor.id] = picked.id
+			Remotes.Get().BannerToast:FireClient(
+				player,
+				"🔮 FREE PREDICTION LOCKED: " .. picked.name .. " (+25 Volts if they win Turret Control!)",
+				Color3.fromRGB(56, 189, 248)
+			)
+			self:SyncAllClients()
 		end
 		return
 	end
@@ -2549,7 +2878,8 @@ function TableMatchController:FireTurret(shooter: SeatContestant, target: SeatCo
 	for _, c in ipairs(self.contestants) do
 		c.knownPod = nil
 	end
-	local dmg = 1 + (if shooter.overcharge2X then 1 else 0) + self.turretBonusDmg
+	local modBonus = if self.modifierId == "DOUBLE_SURGE" then 1 else 0
+	local dmg = 1 + (if shooter.overcharge2X then 1 else 0) + self.turretBonusDmg + modBonus
 	shooter.overcharge2X = false
 
 	if pod == "LIVE" then
@@ -2563,6 +2893,24 @@ function TableMatchController:FireTurret(shooter: SeatContestant, target: SeatCo
 			self:BroadcastFX({ kind = "LIVE_ZAP", seatIndex = finalTarget.seatIndex, damage = dmg })
 			self:BroadcastToast(string.format("⚡ LIVE SURGE! %s -%d HEART!", finalTarget.name, dmg), Color3.fromRGB(239, 68, 68))
 
+			-- Council v2.0 Modifier: CHAIN SPARK (35% chance to arc -1 Heart splash to an unshielded neighbor!)
+			if self.modifierId == "CHAIN_SPARK" and math.random() < 0.35 then
+				local neighbors: { SeatContestant } = {}
+				for _, nb in ipairs(self:GetAlive()) do
+					if nb.id ~= finalTarget.id and not nb.shield then
+						table.insert(neighbors, nb)
+					end
+				end
+				if #neighbors > 0 then
+					local splash = neighbors[math.random(1, #neighbors)]
+					splash.hearts = math.max(0, splash.hearts - 1)
+					if splash.hearts <= 0 then
+						splash.eliminated = true
+					end
+					self:BroadcastToast("⚡ CHAIN SPARK! Stray arc clipped " .. splash.name .. " (-1 Heart)!", Color3.fromRGB(249, 115, 22))
+				end
+			end
+
 			if finalTarget.hearts <= 0 then
 				-- Second-Chance Defib Revive Window for Human Players!
 				local revived = false
@@ -2573,9 +2921,14 @@ function TableMatchController:FireTurret(shooter: SeatContestant, target: SeatCo
 					finalTarget.eliminated = true
 					self:BroadcastToast("💀 " .. finalTarget.name .. " WAS ELIMINATED!", Color3.fromRGB(239, 68, 68))
 					if shooter.player and shooter.id ~= finalTarget.id then
+						local bonus = if finalTarget.bountyActive then GameConfig.BOUNTY_BONUS_VOLTS else 0
+						if finalTarget.bountyActive then
+							finalTarget.bountyActive = false
+							self:BroadcastToast("🎯 BOUNTY CLAIMED! " .. shooter.name .. " collected +" .. tostring(bonus) .. " Bonus Volts!", Color3.fromRGB(250, 204, 21))
+						end
 						PlayerDataService.AddVolts(
 							shooter.player,
-							GameConfig.VOLTS_PER_ELIMINATION,
+							GameConfig.VOLTS_PER_ELIMINATION + bonus,
 							MonetizationService.HasGamepass(shooter.player, "VIP_HIGH_VOLTAGE")
 						)
 					end
@@ -2632,6 +2985,13 @@ function TableMatchController:RunRound()
 	self.turretBonusDmg = 0
 	self.drainCoreUsed = false
 	self.cowardCheckUsed = false
+	self.spectatorPredictions = {}
+	if self.round <= 1 then
+		self.modifierId = "STANDARD"
+	else
+		self.modifierId = GameConfig.MODIFIER_ORDER[math.random(1, #GameConfig.MODIFIER_ORDER)]
+	end
+	local modMeta = (GameConfig.ROUND_MODIFIERS :: any)[self.modifierId] or GameConfig.ROUND_MODIFIERS.STANDARD
 	self.pods = makePodBatch()
 
 	for _, c in ipairs(self.contestants) do
@@ -2664,7 +3024,8 @@ function TableMatchController:RunRound()
 	end
 
 	local live, dud = self:GetPodCounts()
-	self:BroadcastToast(string.format("⚡ ROUND %d — %d LIVE · %d DUD PLASMA PODS LOADED!", self.round, live, dud), Color3.fromRGB(234, 179, 8))
+	local podText = if self.modifierId == "BLACKOUT_CORE" then "?? LIVE · ?? DUD (BLACKOUT!)" else string.format("%d LIVE · %d DUD", live, dud)
+	self:BroadcastToast(string.format("⚡ R%d [%s] — %s", self.round, modMeta.name, podText), modMeta.color)
 	self:SyncAllClients()
 	task.wait(1.6)
 
@@ -2737,7 +3098,8 @@ function TableMatchController:RunRound()
 			if action.type == "USE_GADGET" and type(action.gadgetIndex) == "number" then
 				self:UseGadget(c, action.gadgetIndex, action.targetId)
 			elseif action.type == "CHARGE" then
-				local val, isSuper = drawCell(true)
+				local superMult = if self.modifierId == "SUPER_STORM" then 3.0 else 1.0
+				local val, isSuper = drawCell(true, superMult)
 				if isSuper then
 					local need = math.max(1, GameConfig.MAX_CHARGE - sumCells(c.cells))
 					table.insert(c.cells, need)
@@ -2812,6 +3174,25 @@ function TableMatchController:RunRound()
 		end
 	else
 		self:BroadcastToast(string.format("🎯 %s WINS (%d GW) — TURRET CONTROL!", winner.name, best), Color3.fromRGB(34, 197, 94))
+	end
+
+	-- Reward eliminated spectators who made a correct FREE round-winner prediction!
+	for spectatorId, predictedWinnerId in pairs(self.spectatorPredictions) do
+		if predictedWinnerId == winner.id then
+			local spec = self:GetContestant(spectatorId)
+			if spec and spec.player and spec.player.Parent then
+				PlayerDataService.AddVolts(
+					spec.player,
+					GameConfig.SPECTATOR_PREDICT_REWARD_VOLTS,
+					MonetizationService.HasGamepass(spec.player, "VIP_HIGH_VOLTAGE")
+				)
+				Remotes.Get().BannerToast:FireClient(
+					spec.player,
+					string.format("🔮 PREDICTION HIT! +%d FREE VOLTS!", GameConfig.SPECTATOR_PREDICT_REWARD_VOLTS),
+					Color3.fromRGB(34, 197, 94)
+				)
+			end
+		end
 	end
 
 	self.phase = "TURRET_AIM"
@@ -2913,6 +3294,8 @@ function TableMatchController:StartMatch(humans: { Player }, totalSeats: number)
 		local p = humans[i]
 		local isVip = MonetizationService.HasGamepass(p, "VIP_HIGH_VOLTAGE")
 		local hasStarterShield = MonetizationService.HasGamepass(p, "EXTRA_GADGET_SLOT")
+		local profile = PlayerDataService.GetProfile(p)
+		local chairSkinId = if isVip and profile.EquippedChair == "CYBER_BLUE" then "SOLAR_VIP" else profile.EquippedChair
 		local maxH = GameConfig.STARTING_HEARTS + (if isVip then GameConfig.VIP_BONUS_HEARTS else 0)
 		local entry: SeatContestant = {
 			id = "p_" .. tostring(p.UserId),
@@ -2936,6 +3319,8 @@ function TableMatchController:StartMatch(humans: { Player }, totalSeats: number)
 			knownPod = nil,
 			xrayActive = false,
 			revivedOnce = false,
+			bountyActive = false,
+			chairSkinId = chairSkinId,
 		}
 		table.insert(self.contestants, entry)
 		self:SeatPlayer(p, self.arena.seats[i])
@@ -2968,6 +3353,8 @@ function TableMatchController:StartMatch(humans: { Player }, totalSeats: number)
 			knownPod = nil,
 			xrayActive = false,
 			revivedOnce = false,
+			bountyActive = false,
+			chairSkinId = "CYBER_BLUE",
 		})
 		botCounter += 1
 	end
@@ -3027,7 +3414,7 @@ return TableMatchController
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-        <Item class="LocalScript" referent="RBX0022">
+        <Item class="LocalScript" referent="RBX0023">
           <Properties>
             <string name="Name">ClientController</string>
             <ProtectedString name="Source"><![CDATA[--!strict
@@ -3038,9 +3425,25 @@ return TableMatchController
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
+
+-- Crisp Roblox built-in Sound FX helper (zero external asset uploads needed!)
+local function playSfx(soundId: string, volume: number?, pitch: number?)
+	local s = Instance.new("Sound")
+	s.SoundId = soundId
+	s.Volume = volume or 0.55
+	s.PlaybackSpeed = pitch or 1.0
+	s.Parent = SoundService
+	s:Play()
+	task.delay(2.5, function()
+		if s.Parent then
+			s:Destroy()
+		end
+	end)
+end
 
 local localPlayer = Players.LocalPlayer
 local playerGui = localPlayer:WaitForChild("PlayerGui")
@@ -3239,17 +3642,18 @@ opLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 opLayout.Padding = UDim.new(0, 6)
 opLayout.Parent = opRow
 
-local opOrder = { "OP_PERFECT_21", "OP_XRAY_VISION", "OP_EMP_NUKE" }
+local opOrder = { "OP_PERFECT_21", "OP_XRAY_VISION", "OP_EMP_NUKE", "REVENGE_BOUNTY" }
 for _, key in ipairs(opOrder) do
 	local meta = MonetizationConfig.PRODUCTS[key]
 	local btn = makeButton(
 		opRow,
 		string.format("%s (%d R$)", meta.shortLabel, meta.robuxPrice),
-		UDim2.new(0.32, 0, 1, 0),
+		UDim2.new(0.24, 0, 1, 0),
 		Color3.fromRGB(38, 24, 10),
 		meta.accentColor
 	)
 	btn.MouseButton1Click:Connect(function()
+		playSfx("rbxasset://sounds/electronicpingshort.wav", 0.45, 1.2)
 		remotes.PlayerAction:FireServer({ type = "BUY_OP_POWER", productKey = key })
 	end)
 end
@@ -3297,8 +3701,8 @@ local survLayout = Instance.new("UIListLayout")
 survLayout.Padding = UDim.new(0, 8)
 survLayout.Parent = survBtns
 
--- 6. Gamepass Shop Modal
-local passModal = makeFrame(gui, "PassModal", UDim2.new(0, 420, 0, 260), UDim2.new(0.5, -210, 0.5, -130), Color3.fromRGB(15, 20, 32), 0.04)
+-- 6. Gamepass & Bundles Shop Modal (Starter Pack + Server 2X Volts Party + Permanent Passes)
+local passModal = makeFrame(gui, "PassModal", UDim2.new(0, 440, 0, 355), UDim2.new(0.5, -220, 0.5, -178), Color3.fromRGB(15, 20, 32), 0.04)
 passModal.Visible = false
 local passStroke = Instance.new("UIStroke")
 passStroke.Color = Color3.fromRGB(234, 179, 8)
@@ -3306,32 +3710,49 @@ passStroke.Thickness = 3
 passStroke.Parent = passModal
 
 local passTitle = Instance.new("TextLabel")
-passTitle.Size = UDim2.new(1, -20, 0, 36)
+passTitle.Size = UDim2.new(1, -20, 0, 34)
 passTitle.Position = UDim2.new(0, 10, 0, 8)
 passTitle.BackgroundTransparency = 1
 passTitle.Font = Enum.Font.GothamBlack
 passTitle.TextColor3 = Color3.fromRGB(250, 204, 21)
 passTitle.TextScaled = true
-passTitle.Text = "👑 VIP & PERMANENT PASSES"
+passTitle.Text = "👑 VIP PASSES, STARTER PACK & SERVER BOOST"
 passTitle.Parent = passModal
 
 local passList = Instance.new("Frame")
-passList.Size = UDim2.new(1, -24, 0, 160)
-passList.Position = UDim2.new(0, 12, 0, 48)
+passList.Size = UDim2.new(1, -24, 0, 254)
+passList.Position = UDim2.new(0, 12, 0, 46)
 passList.BackgroundTransparency = 1
 passList.Parent = passModal
-Instance.new("UIListLayout", passList).Padding = UDim.new(0, 8)
+Instance.new("UIListLayout", passList).Padding = UDim.new(0, 6)
+
+-- High-converting Bundles & Social Server Boost
+for _, prodKey in ipairs({ "STARTER_PACK", "SERVER_2X_VOLTS" }) do
+	local prod = MonetizationConfig.PRODUCTS[prodKey]
+	local b = makeButton(
+		passList,
+		string.format("%s %s — %d R$", prod.icon, prod.title, prod.robuxPrice),
+		UDim2.new(1, 0, 0, 44),
+		Color3.fromRGB(22, 46, 36),
+		prod.accentColor
+	)
+	b.MouseButton1Click:Connect(function()
+		playSfx("rbxasset://sounds/electronicpingshort.wav", 0.45, 1.15)
+		remotes.PlayerAction:FireServer({ type = "BUY_GLOBAL_PRODUCT", productKey = prodKey })
+	end)
+end
 
 for _, gpKey in ipairs({ "VIP_HIGH_VOLTAGE", "EXTRA_GADGET_SLOT", "POD_ODDS_TRACKER" }) do
 	local gp = MonetizationConfig.GAMEPASSES[gpKey]
 	local b = makeButton(
 		passList,
 		string.format("%s %s — %d R$", gp.icon, gp.title, gp.robuxPrice),
-		UDim2.new(1, 0, 0, 46),
+		UDim2.new(1, 0, 0, 44),
 		Color3.fromRGB(36, 30, 12),
 		Color3.fromRGB(234, 179, 8)
 	)
 	b.MouseButton1Click:Connect(function()
+		playSfx("rbxasset://sounds/electronicpingshort.wav", 0.45, 1.15)
 		remotes.PlayerAction:FireServer({ type = "BUY_GAMEPASS", gamepassKey = gpKey })
 	end)
 end
@@ -3406,9 +3827,15 @@ local function updateMatchUI(state: { [string]: any })
 
 	local livePods = state.livePods or 0
 	local dudPods = state.dudPods or 0
-	local totalPods = math.max(1, livePods + dudPods)
-	local oddsSuffix = if state.hasOddsTracker then string.format(" (%d%% LIVE)", math.floor((livePods / totalPods) * 100)) else ""
-	roundChip.Text = string.format("R%d · 🔴%d LIVE · 🔵%d DUD%s", state.round or 1, livePods, dudPods, oddsSuffix)
+	local modLabel = if state.modifierName and state.modifierId ~= "STANDARD" then (" [" .. state.modifierName .. "]") else ""
+	local boostLabel = if state.serverBoostActive then " · 🎉2X" else ""
+	if livePods < 0 then
+		roundChip.Text = string.format("R%d%s · ?? LIVE · ?? DUD%s", state.round or 1, modLabel, boostLabel)
+	else
+		local totalPods = math.max(1, livePods + dudPods)
+		local oddsSuffix = if state.hasOddsTracker then string.format(" (%d%% LIVE)", math.floor((livePods / totalPods) * 100)) else ""
+		roundChip.Text = string.format("R%d%s · 🔴%d LIVE · 🔵%d DUD%s%s", state.round or 1, modLabel, livePods, dudPods, oddsSuffix, boostLabel)
+	end
 
 	-- Find local viewer entry
 	local viewer: any = nil
@@ -3482,23 +3909,27 @@ local function updateMatchUI(state: { [string]: any })
 	if isMyTurn then
 		local chargeBtn = makeButton(actionRow, "⚡ CHARGE (+1..10 GW)", UDim2.new(0.48, 0, 1, 0), Color3.fromRGB(14, 74, 110), Color3.fromRGB(56, 189, 248))
 		chargeBtn.MouseButton1Click:Connect(function()
+			local pitch = 0.85 + math.clamp((viewer.charge or 0) / 25, 0, 0.75)
+			playSfx("rbxasset://sounds/electronicpingshort.wav", 0.5, pitch)
 			remotes.PlayerAction:FireServer({ type = "CHARGE" })
 		end)
 
 		local lockBtn = makeButton(actionRow, "🔒 LOCK IN (" .. tostring(viewer.charge) .. " GW)", UDim2.new(0.48, 0, 1, 0), Color3.fromRGB(88, 62, 12), Color3.fromRGB(234, 179, 8))
 		lockBtn.MouseButton1Click:Connect(function()
+			playSfx("rbxasset://sounds/switch.wav", 0.55, 1.0)
 			remotes.PlayerAction:FireServer({ type = "LOCK" })
 		end)
 	elseif isMyTurret then
 		if state.canDrainCore then
 			local drainBtn = makeButton(actionRow, "🔋 DRAIN CORE (EXTRA SHOT)", UDim2.new(0.32, 0, 1, 0), Color3.fromRGB(88, 62, 12), Color3.fromRGB(234, 179, 8))
 			drainBtn.MouseButton1Click:Connect(function()
+				playSfx("rbxasset://sounds/switch.wav", 0.6, 1.25)
 				remotes.PlayerAction:FireServer({ type = "DRAIN_CORE" })
 			end)
 		end
 		for _, rival in ipairs(state.players or {}) do
 			if rival.id ~= state.viewerId and not rival.eliminated then
-				local badge = (if rival.shield then " 🛡" else "") .. (if rival.reflector then " 🧲" else "")
+				local badge = (if rival.bountyActive then " 🎯" else "") .. (if rival.shield then " 🛡" else "") .. (if rival.reflector then " 🧲" else "")
 				local fireBtn = makeButton(
 					actionRow,
 					string.format("🎯 ZAP %s (%d❤️%s)", string.sub(rival.name, 1, 10), rival.hearts, badge),
@@ -3507,7 +3938,26 @@ local function updateMatchUI(state: { [string]: any })
 					Color3.fromRGB(239, 68, 68)
 				)
 				fireBtn.MouseButton1Click:Connect(function()
+					playSfx("rbxasset://sounds/electronicpingshort.wav", 0.6, 0.7)
 					remotes.PlayerAction:FireServer({ type = "FIRE_TARGET", targetId = rival.id })
+				end)
+			end
+		end
+	elseif viewer and viewer.eliminated then
+		-- Eliminated Spectator Engagement: 100% FREE Round-Winner Prediction (+25 Volts) + Revenge Bounty!
+		for _, survivor in ipairs(state.players or {}) do
+			if not survivor.eliminated then
+				local picked = (state.myPrediction == survivor.id)
+				local pBtn = makeButton(
+					actionRow,
+					string.format("🔮 %s%s", if picked then "✓ " else "", string.sub(survivor.name, 1, 10)),
+					UDim2.new(0, 118, 1, 0),
+					if picked then Color3.fromRGB(22, 101, 52) else Color3.fromRGB(20, 32, 52),
+					Color3.fromRGB(56, 189, 248)
+				)
+				pBtn.MouseButton1Click:Connect(function()
+					playSfx("rbxasset://sounds/electronicpingshort.wav", 0.45, 1.3)
+					remotes.PlayerAction:FireServer({ type = "PREDICT_WINNER", targetId = survivor.id })
 				end)
 			end
 		end
@@ -3612,8 +4062,14 @@ end)
 remotes.TableFX.OnClientEvent:Connect(function(fx)
 	if fx.kind == "LIVE_ZAP" or fx.kind == "EMP_NUKE" then
 		camTrauma = 1.0
+		playSfx("rbxasset://sounds/uuhhh.mp3", 0.75, 0.72)
 	elseif fx.kind == "SHIELD_BLOCK" or fx.kind == "REVIVE" then
 		camTrauma = 0.45
+		playSfx("rbxasset://sounds/electronicpingshort.wav", 0.65, 1.45)
+	elseif fx.kind == "DUD_CLICK" then
+		playSfx("rbxasset://sounds/switch.wav", 0.5, 1.35)
+	elseif fx.kind == "BOUNTY" then
+		playSfx("rbxasset://sounds/electronicpingshort.wav", 0.6, 0.85)
 	elseif fx.kind == "SPEECH" then
 		bannerToast.Text = string.format("💬 %s: \"%s\"", fx.name or "PLAYER", fx.text or "")
 		bannerToast.TextColor3 = Color3.fromRGB(186, 230, 253)

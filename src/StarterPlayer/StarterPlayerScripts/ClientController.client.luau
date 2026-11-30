@@ -6,9 +6,25 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
+
+-- Crisp Roblox built-in Sound FX helper (zero external asset uploads needed!)
+local function playSfx(soundId: string, volume: number?, pitch: number?)
+	local s = Instance.new("Sound")
+	s.SoundId = soundId
+	s.Volume = volume or 0.55
+	s.PlaybackSpeed = pitch or 1.0
+	s.Parent = SoundService
+	s:Play()
+	task.delay(2.5, function()
+		if s.Parent then
+			s:Destroy()
+		end
+	end)
+end
 
 local localPlayer = Players.LocalPlayer
 local playerGui = localPlayer:WaitForChild("PlayerGui")
@@ -207,17 +223,18 @@ opLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 opLayout.Padding = UDim.new(0, 6)
 opLayout.Parent = opRow
 
-local opOrder = { "OP_PERFECT_21", "OP_XRAY_VISION", "OP_EMP_NUKE" }
+local opOrder = { "OP_PERFECT_21", "OP_XRAY_VISION", "OP_EMP_NUKE", "REVENGE_BOUNTY" }
 for _, key in ipairs(opOrder) do
 	local meta = MonetizationConfig.PRODUCTS[key]
 	local btn = makeButton(
 		opRow,
 		string.format("%s (%d R$)", meta.shortLabel, meta.robuxPrice),
-		UDim2.new(0.32, 0, 1, 0),
+		UDim2.new(0.24, 0, 1, 0),
 		Color3.fromRGB(38, 24, 10),
 		meta.accentColor
 	)
 	btn.MouseButton1Click:Connect(function()
+		playSfx("rbxasset://sounds/electronicpingshort.wav", 0.45, 1.2)
 		remotes.PlayerAction:FireServer({ type = "BUY_OP_POWER", productKey = key })
 	end)
 end
@@ -265,8 +282,8 @@ local survLayout = Instance.new("UIListLayout")
 survLayout.Padding = UDim.new(0, 8)
 survLayout.Parent = survBtns
 
--- 6. Gamepass Shop Modal
-local passModal = makeFrame(gui, "PassModal", UDim2.new(0, 420, 0, 260), UDim2.new(0.5, -210, 0.5, -130), Color3.fromRGB(15, 20, 32), 0.04)
+-- 6. Gamepass & Bundles Shop Modal (Starter Pack + Server 2X Volts Party + Permanent Passes)
+local passModal = makeFrame(gui, "PassModal", UDim2.new(0, 440, 0, 355), UDim2.new(0.5, -220, 0.5, -178), Color3.fromRGB(15, 20, 32), 0.04)
 passModal.Visible = false
 local passStroke = Instance.new("UIStroke")
 passStroke.Color = Color3.fromRGB(234, 179, 8)
@@ -274,32 +291,49 @@ passStroke.Thickness = 3
 passStroke.Parent = passModal
 
 local passTitle = Instance.new("TextLabel")
-passTitle.Size = UDim2.new(1, -20, 0, 36)
+passTitle.Size = UDim2.new(1, -20, 0, 34)
 passTitle.Position = UDim2.new(0, 10, 0, 8)
 passTitle.BackgroundTransparency = 1
 passTitle.Font = Enum.Font.GothamBlack
 passTitle.TextColor3 = Color3.fromRGB(250, 204, 21)
 passTitle.TextScaled = true
-passTitle.Text = "👑 VIP & PERMANENT PASSES"
+passTitle.Text = "👑 VIP PASSES, STARTER PACK & SERVER BOOST"
 passTitle.Parent = passModal
 
 local passList = Instance.new("Frame")
-passList.Size = UDim2.new(1, -24, 0, 160)
-passList.Position = UDim2.new(0, 12, 0, 48)
+passList.Size = UDim2.new(1, -24, 0, 254)
+passList.Position = UDim2.new(0, 12, 0, 46)
 passList.BackgroundTransparency = 1
 passList.Parent = passModal
-Instance.new("UIListLayout", passList).Padding = UDim.new(0, 8)
+Instance.new("UIListLayout", passList).Padding = UDim.new(0, 6)
+
+-- High-converting Bundles & Social Server Boost
+for _, prodKey in ipairs({ "STARTER_PACK", "SERVER_2X_VOLTS" }) do
+	local prod = MonetizationConfig.PRODUCTS[prodKey]
+	local b = makeButton(
+		passList,
+		string.format("%s %s — %d R$", prod.icon, prod.title, prod.robuxPrice),
+		UDim2.new(1, 0, 0, 44),
+		Color3.fromRGB(22, 46, 36),
+		prod.accentColor
+	)
+	b.MouseButton1Click:Connect(function()
+		playSfx("rbxasset://sounds/electronicpingshort.wav", 0.45, 1.15)
+		remotes.PlayerAction:FireServer({ type = "BUY_GLOBAL_PRODUCT", productKey = prodKey })
+	end)
+end
 
 for _, gpKey in ipairs({ "VIP_HIGH_VOLTAGE", "EXTRA_GADGET_SLOT", "POD_ODDS_TRACKER" }) do
 	local gp = MonetizationConfig.GAMEPASSES[gpKey]
 	local b = makeButton(
 		passList,
 		string.format("%s %s — %d R$", gp.icon, gp.title, gp.robuxPrice),
-		UDim2.new(1, 0, 0, 46),
+		UDim2.new(1, 0, 0, 44),
 		Color3.fromRGB(36, 30, 12),
 		Color3.fromRGB(234, 179, 8)
 	)
 	b.MouseButton1Click:Connect(function()
+		playSfx("rbxasset://sounds/electronicpingshort.wav", 0.45, 1.15)
 		remotes.PlayerAction:FireServer({ type = "BUY_GAMEPASS", gamepassKey = gpKey })
 	end)
 end
@@ -374,9 +408,15 @@ local function updateMatchUI(state: { [string]: any })
 
 	local livePods = state.livePods or 0
 	local dudPods = state.dudPods or 0
-	local totalPods = math.max(1, livePods + dudPods)
-	local oddsSuffix = if state.hasOddsTracker then string.format(" (%d%% LIVE)", math.floor((livePods / totalPods) * 100)) else ""
-	roundChip.Text = string.format("R%d · 🔴%d LIVE · 🔵%d DUD%s", state.round or 1, livePods, dudPods, oddsSuffix)
+	local modLabel = if state.modifierName and state.modifierId ~= "STANDARD" then (" [" .. state.modifierName .. "]") else ""
+	local boostLabel = if state.serverBoostActive then " · 🎉2X" else ""
+	if livePods < 0 then
+		roundChip.Text = string.format("R%d%s · ?? LIVE · ?? DUD%s", state.round or 1, modLabel, boostLabel)
+	else
+		local totalPods = math.max(1, livePods + dudPods)
+		local oddsSuffix = if state.hasOddsTracker then string.format(" (%d%% LIVE)", math.floor((livePods / totalPods) * 100)) else ""
+		roundChip.Text = string.format("R%d%s · 🔴%d LIVE · 🔵%d DUD%s%s", state.round or 1, modLabel, livePods, dudPods, oddsSuffix, boostLabel)
+	end
 
 	-- Find local viewer entry
 	local viewer: any = nil
@@ -450,23 +490,27 @@ local function updateMatchUI(state: { [string]: any })
 	if isMyTurn then
 		local chargeBtn = makeButton(actionRow, "⚡ CHARGE (+1..10 GW)", UDim2.new(0.48, 0, 1, 0), Color3.fromRGB(14, 74, 110), Color3.fromRGB(56, 189, 248))
 		chargeBtn.MouseButton1Click:Connect(function()
+			local pitch = 0.85 + math.clamp((viewer.charge or 0) / 25, 0, 0.75)
+			playSfx("rbxasset://sounds/electronicpingshort.wav", 0.5, pitch)
 			remotes.PlayerAction:FireServer({ type = "CHARGE" })
 		end)
 
 		local lockBtn = makeButton(actionRow, "🔒 LOCK IN (" .. tostring(viewer.charge) .. " GW)", UDim2.new(0.48, 0, 1, 0), Color3.fromRGB(88, 62, 12), Color3.fromRGB(234, 179, 8))
 		lockBtn.MouseButton1Click:Connect(function()
+			playSfx("rbxasset://sounds/switch.wav", 0.55, 1.0)
 			remotes.PlayerAction:FireServer({ type = "LOCK" })
 		end)
 	elseif isMyTurret then
 		if state.canDrainCore then
 			local drainBtn = makeButton(actionRow, "🔋 DRAIN CORE (EXTRA SHOT)", UDim2.new(0.32, 0, 1, 0), Color3.fromRGB(88, 62, 12), Color3.fromRGB(234, 179, 8))
 			drainBtn.MouseButton1Click:Connect(function()
+				playSfx("rbxasset://sounds/switch.wav", 0.6, 1.25)
 				remotes.PlayerAction:FireServer({ type = "DRAIN_CORE" })
 			end)
 		end
 		for _, rival in ipairs(state.players or {}) do
 			if rival.id ~= state.viewerId and not rival.eliminated then
-				local badge = (if rival.shield then " 🛡" else "") .. (if rival.reflector then " 🧲" else "")
+				local badge = (if rival.bountyActive then " 🎯" else "") .. (if rival.shield then " 🛡" else "") .. (if rival.reflector then " 🧲" else "")
 				local fireBtn = makeButton(
 					actionRow,
 					string.format("🎯 ZAP %s (%d❤️%s)", string.sub(rival.name, 1, 10), rival.hearts, badge),
@@ -475,7 +519,26 @@ local function updateMatchUI(state: { [string]: any })
 					Color3.fromRGB(239, 68, 68)
 				)
 				fireBtn.MouseButton1Click:Connect(function()
+					playSfx("rbxasset://sounds/electronicpingshort.wav", 0.6, 0.7)
 					remotes.PlayerAction:FireServer({ type = "FIRE_TARGET", targetId = rival.id })
+				end)
+			end
+		end
+	elseif viewer and viewer.eliminated then
+		-- Eliminated Spectator Engagement: 100% FREE Round-Winner Prediction (+25 Volts) + Revenge Bounty!
+		for _, survivor in ipairs(state.players or {}) do
+			if not survivor.eliminated then
+				local picked = (state.myPrediction == survivor.id)
+				local pBtn = makeButton(
+					actionRow,
+					string.format("🔮 %s%s", if picked then "✓ " else "", string.sub(survivor.name, 1, 10)),
+					UDim2.new(0, 118, 1, 0),
+					if picked then Color3.fromRGB(22, 101, 52) else Color3.fromRGB(20, 32, 52),
+					Color3.fromRGB(56, 189, 248)
+				)
+				pBtn.MouseButton1Click:Connect(function()
+					playSfx("rbxasset://sounds/electronicpingshort.wav", 0.45, 1.3)
+					remotes.PlayerAction:FireServer({ type = "PREDICT_WINNER", targetId = survivor.id })
 				end)
 			end
 		end
@@ -580,8 +643,14 @@ end)
 remotes.TableFX.OnClientEvent:Connect(function(fx)
 	if fx.kind == "LIVE_ZAP" or fx.kind == "EMP_NUKE" then
 		camTrauma = 1.0
+		playSfx("rbxasset://sounds/uuhhh.mp3", 0.75, 0.72)
 	elseif fx.kind == "SHIELD_BLOCK" or fx.kind == "REVIVE" then
 		camTrauma = 0.45
+		playSfx("rbxasset://sounds/electronicpingshort.wav", 0.65, 1.45)
+	elseif fx.kind == "DUD_CLICK" then
+		playSfx("rbxasset://sounds/switch.wav", 0.5, 1.35)
+	elseif fx.kind == "BOUNTY" then
+		playSfx("rbxasset://sounds/electronicpingshort.wav", 0.6, 0.85)
 	elseif fx.kind == "SPEECH" then
 		bannerToast.Text = string.format("💬 %s: \"%s\"", fx.name or "PLAYER", fx.text or "")
 		bannerToast.TextColor3 = Color3.fromRGB(186, 230, 253)

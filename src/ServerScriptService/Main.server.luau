@@ -1,7 +1,9 @@
 --!strict
 -- Main.server.luau
--- Server bootstrapper for VOLTAGE CIRCLE (Roblox Multi-Table Survival Arena)
+-- Server bootstrapper for VOLTAGE CIRCLE v2.0 (Council Edition)
+-- Includes per-player RemoteEvent rate limiting & payload sanitization for 300+ CCU anti-exploit safety.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -32,9 +34,29 @@ end)
 -- 4. Start Multi-Table Auto-Matchmaking
 MatchmakingService.Init(arenas, queuePads, lobbySpawn)
 
--- 5. Route Client Actions securely on Server
+-- 5. Anti-Exploit Sliding-Window Rate Limiter (max 8 actions/sec per player)
+local actionWindows: { [number]: { count: number, resetAt: number } } = {}
+Players.PlayerRemoving:Connect(function(player)
+	actionWindows[player.UserId] = nil
+end)
+
+local function isRateAllowed(player: Player): boolean
+	local now = os.clock()
+	local w = actionWindows[player.UserId]
+	if not w or now >= w.resetAt then
+		actionWindows[player.UserId] = { count = 1, resetAt = now + 1.0 }
+		return true
+	end
+	w.count += 1
+	return w.count <= 8
+end
+
+-- 6. Route Client Actions securely on Server
 remotes.PlayerAction.OnServerEvent:Connect(function(player: Player, payload: any)
-	if type(payload) ~= "table" then
+	if not isRateAllowed(player) then
+		return
+	end
+	if type(payload) ~= "table" or type(payload.type) ~= "string" then
 		return
 	end
 	local act = payload.type
@@ -50,6 +72,9 @@ remotes.PlayerAction.OnServerEvent:Connect(function(player: Player, payload: any
 	elseif act == "BUY_GAMEPASS" and type(payload.gamepassKey) == "string" then
 		MonetizationService.PromptGamepass(player, payload.gamepassKey)
 		return
+	elseif act == "BUY_GLOBAL_PRODUCT" and type(payload.productKey) == "string" then
+		MonetizationService.PromptProduct(player, payload.productKey)
+		return
 	end
 
 	local ctrl = MatchmakingService.FindPlayerController(player)
@@ -58,4 +83,4 @@ remotes.PlayerAction.OnServerEvent:Connect(function(player: Player, payload: any
 	end
 end)
 
-print("[VOLTAGE CIRCLE] Server booted cleanly — 3 Arenas + Auto-Matchmaking + Monetization ready!")
+print("[VOLTAGE CIRCLE v2.0] Council Edition booted — 3 Arenas, Modifiers, Bounties, Cosmetics & Anti-Spam active!")

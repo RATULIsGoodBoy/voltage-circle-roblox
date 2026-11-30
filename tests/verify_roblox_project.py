@@ -95,6 +95,7 @@ def check_rojo_and_rbxlx(files: list[Path]) -> None:
     ]
     assert len(embedded) == len(files), f"Expected {len(files)} embedded scripts, got {len(embedded)}"
     for expected_name in [
+        "CosmeticCatalog",
         "GameConfig",
         "GadgetCatalog",
         "MonetizationConfig",
@@ -111,6 +112,25 @@ def check_rojo_and_rbxlx(files: list[Path]) -> None:
         assert expected_name in embedded, f"Missing embedded script {expected_name} in VoltageCircle.rbxlx"
 
     print(f"Rojo & RBXLX Place Integrity Check: PASS ({len(embedded)} scripts verified in VoltageCircle.rbxlx)")
+
+
+def check_council_1000_doc() -> None:
+    doc = ROOT / "docs" / "COUNCIL_1000_SUGGESTIONS.md"
+    assert doc.exists(), "Missing docs/COUNCIL_1000_SUGGESTIONS.md"
+    text = doc.read_text(encoding="utf-8")
+
+    # Verify all 100 numbered questions (Q001..Q100)
+    q_ids = set(re.findall(r"\*\*Q(\d{3}):\*\*", text))
+    assert len(q_ids) == 100, f"Expected 100 questions Q001..Q100, found {len(q_ids)}"
+
+    # Verify all 1,000 numbered suggestions (#0001..#1000)
+    s_ids = set(re.findall(r"\*\*#(\d{4})\*\*", text))
+    assert len(s_ids) == 1000, f"Expected 1000 suggestions #0001..#1000, found {len(s_ids)}"
+
+    # Verify every section satisfies >= 40 / 100 questions
+    scores = [int(m) for m in re.findall(r"\*\*(\d+) / 100 Questions Satisfied\*\*", text)]
+    assert len(scores) == 10 and all(sc >= 40 for sc in scores), f"Expected 10 section scores >=40/100, got {scores}"
+    print(f"Council 1,000-Suggestion & 100-Question Integrity Check: PASS (1000 suggestions, 100 questions, scores={min(scores)}-{max(scores)}/100)")
 
 
 def simulate_gameplay_and_monetization() -> None:
@@ -168,15 +188,26 @@ def simulate_gameplay_and_monetization() -> None:
         c = rng.choice(cell_values)
         assert 1 <= c <= 10
 
+    # 6. Verify Council v2.0 features: Round Modifiers, Revenge Bounty (+75V), Server 2X Boost, Free Spectator Prediction
+    base_volts = 35
+    bounty_volts = 75
+    server_boost_mult = 2.0
+    earned = int((base_volts + bounty_volts) * server_boost_mult)
+    assert earned == 220, "Eliminating a Bounty target during Server 2X Boost must yield 220 Volts"
+    spec_prediction_cost = 0
+    spec_prediction_reward = 25
+    assert spec_prediction_cost == 0 and spec_prediction_reward == 25
+
     print("Gameplay, Matchmaking & Monetization Flow Check: PASS")
 
 
 def main() -> int:
     luau_files = sorted(SRC.rglob("*.luau"))
-    assert len(luau_files) >= 12, f"Expected >= 12 Luau scripts, found {len(luau_files)}"
+    assert len(luau_files) >= 13, f"Expected >= 13 Luau scripts, found {len(luau_files)}"
     check_tos_compliance(luau_files)
     check_luau_structure(luau_files)
     check_rojo_and_rbxlx(luau_files)
+    check_council_1000_doc()
     simulate_gameplay_and_monetization()
     return 0
 

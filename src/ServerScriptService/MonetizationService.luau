@@ -62,6 +62,19 @@ function MonetizationService.ArePaidRandomItemsRestricted(player: Player): boole
 	return if p then p.ArePaidRandomItemsRestricted else true
 end
 
+local function applyGlobalOrTablePower(player: Player, productKey: string): boolean
+	if productKey == "SERVER_2X_VOLTS" then
+		PlayerDataService.ActivateServerBoost(player.DisplayName)
+		return true
+	elseif productKey == "STARTER_PACK" then
+		return PlayerDataService.GrantStarterPack(player)
+	end
+	if grantCallback then
+		return grantCallback(player, productKey)
+	end
+	return false
+end
+
 -- Client clicks an OP Power or Survival button -> Server validates & prompts purchase
 function MonetizationService.PromptProduct(player: Player, productKey: string)
 	local meta = MonetizationConfig.PRODUCTS[productKey]
@@ -72,8 +85,8 @@ function MonetizationService.PromptProduct(player: Player, productKey: string)
 	-- Special F2P retention perk: if player has a Free Revive Ticket from Day 1 / Day 7 streak, let them use it!
 	if productKey == "EMERGENCY_REVIVE" then
 		local profile = PlayerDataService.GetProfile(player)
-		if profile.FreeReviveTickets > 0 and grantCallback then
-			local applied = grantCallback(player, productKey)
+		if profile.FreeReviveTickets > 0 then
+			local applied = applyGlobalOrTablePower(player, productKey)
 			if applied then
 				profile.FreeReviveTickets -= 1
 				Remotes.Get().BannerToast:FireClient(
@@ -89,15 +102,13 @@ function MonetizationService.PromptProduct(player: Player, productKey: string)
 	-- Studio Test Mode: if Creator hasn't pasted published Product IDs yet (productId == 0), grant immediately in Studio!
 	if meta.productId == 0 then
 		if RunService:IsStudio() then
-			if grantCallback then
-				local ok = grantCallback(player, productKey)
-				if ok then
-					Remotes.Get().BannerToast:FireClient(
-						player,
-						"[STUDIO TEST] Granted " .. meta.title .. " (" .. tostring(meta.robuxPrice) .. " R$)",
-						meta.accentColor
-					)
-				end
+			local ok = applyGlobalOrTablePower(player, productKey)
+			if ok then
+				Remotes.Get().BannerToast:FireClient(
+					player,
+					"[STUDIO TEST] Granted " .. meta.title .. " (" .. tostring(meta.robuxPrice) .. " R$)",
+					meta.accentColor
+				)
 			end
 		else
 			Remotes.Get().BannerToast:FireClient(
@@ -173,10 +184,8 @@ function MonetizationService.Init()
 		end
 
 		local granted = false
-		if grantCallback then
-			local ok, res = pcall(grantCallback, player, meta.key)
-			granted = (ok and res == true)
-		end
+		local ok, res = pcall(applyGlobalOrTablePower, player, meta.key)
+		granted = (ok and res == true)
 
 		if not granted then
 			-- If match ended mid-purchase, refund player in Volts + Free Revive Ticket so they never lose Robux value!

@@ -18,6 +18,10 @@ export type PlayerProfile = {
 	DailyStreak: number,
 	LastLoginDay: number,
 	FreeReviveTickets: number,
+	UnlockedChairs: { [string]: boolean },
+	EquippedChair: string,
+	EquippedBeam: string,
+	BoughtStarterPack: boolean,
 	ProcessedReceipts: { [string]: boolean },
 }
 
@@ -29,6 +33,7 @@ end)
 
 local PlayerDataService = {}
 local profiles: { [number]: PlayerProfile } = {}
+local serverBoostEndsAt = 0
 
 local function defaultProfile(): PlayerProfile
 	return {
@@ -39,6 +44,10 @@ local function defaultProfile(): PlayerProfile
 		DailyStreak = 0,
 		LastLoginDay = 0,
 		FreeReviveTickets = 1, -- Give every new player 1 free Revive Ticket so they feel the rush first!
+		UnlockedChairs = { CYBER_BLUE = true },
+		EquippedChair = "CYBER_BLUE",
+		EquippedBeam = "PLASMA_RED",
+		BoughtStarterPack = false,
 		ProcessedReceipts = {},
 	}
 end
@@ -131,9 +140,46 @@ function PlayerDataService.GetProfile(player: Player): PlayerProfile
 	return p
 end
 
+function PlayerDataService.IsServerBoostActive(): boolean
+	return os.clock() < serverBoostEndsAt
+end
+
+function PlayerDataService.ActivateServerBoost(buyerName: string)
+	local now = os.clock()
+	local base = if serverBoostEndsAt > now then serverBoostEndsAt else now
+	serverBoostEndsAt = base + GameConfig.SERVER_BOOST_DURATION_SEC
+	local remotes = Remotes.Get()
+	for _, p in ipairs(Players:GetPlayers()) do
+		remotes.BannerToast:FireClient(
+			p,
+			"🎉 " .. buyerName .. " ACTIVATED 15-MIN SERVER-WIDE 2X VOLTS PARTY BOOST!",
+			Color3.fromRGB(168, 85, 247)
+		)
+	end
+end
+
+function PlayerDataService.GrantStarterPack(player: Player): boolean
+	local profile = PlayerDataService.GetProfile(player)
+	profile.BoughtStarterPack = true
+	profile.FreeReviveTickets += 2
+	profile.Volts += 1000
+	profile.UnlockedChairs.MOLTEN_CORE = true
+	profile.EquippedChair = "MOLTEN_CORE"
+	syncLeaderstats(player, profile)
+	Remotes.Get().BannerToast:FireClient(
+		player,
+		"🎁 STARTER PACK UNLOCKED! +2 REVIVES · +1,000 VOLTS · MOLTEN CORE CHAIR!",
+		Color3.fromRGB(34, 197, 94)
+	)
+	return true
+end
+
 function PlayerDataService.AddVolts(player: Player, amount: number, isVip: boolean?)
 	local profile = PlayerDataService.GetProfile(player)
 	local mult = if isVip then GameConfig.VIP_VOLTS_MULTIPLIER else 1.0
+	if PlayerDataService.IsServerBoostActive() then
+		mult *= 2.0
+	end
 	profile.Volts += math.floor(amount * mult + 0.5)
 	syncLeaderstats(player, profile)
 end
