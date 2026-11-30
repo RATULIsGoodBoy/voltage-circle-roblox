@@ -1,0 +1,3673 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
+  <External>null</External>
+  <External>nil</External>
+  <Item class="Workspace" referent="RBX0001">
+    <Properties>
+      <string name="Name">Workspace</string>
+      <bool name="FilteringEnabled">true</bool>
+    </Properties>
+  </Item>
+  <Item class="Lighting" referent="RBX0002">
+    <Properties>
+      <string name="Name">Lighting</string>
+      <float name="ClockTime">0</float>
+      <float name="Brightness">1.6</float>
+    </Properties>
+  </Item>
+  <Item class="ReplicatedStorage" referent="RBX0003">
+    <Properties>
+      <string name="Name">ReplicatedStorage</string>
+    </Properties>
+    <Item class="Folder" referent="RBX0004">
+      <Properties>
+        <string name="Name">Shared</string>
+      </Properties>
+        <Item class="ModuleScript" referent="RBX0011">
+          <Properties>
+            <string name="Name">GadgetCatalog</string>
+            <ProtectedString name="Source"><![CDATA[--!strict
+-- GadgetCatalog.luau
+-- 8 Roblox-safe futuristic survival gadgets earned each round or unlocked with free Volts
+
+export type GadgetId =
+	"SCANNER"
+	| "POLARITY_FLIP"
+	| "OVERCHARGE_2X"
+	| "EJECT_POD"
+	| "SHOCK_CLAMPS"
+	| "ENERGY_SHIELD"
+	| "UNO_REFLECTOR"
+	| "STEAL_CLAW"
+
+export type GadgetMeta = {
+	id: GadgetId,
+	name: string,
+	shortCode: string,
+	icon: string,
+	description: string,
+	color: Color3,
+	requiresTarget: boolean,
+	chargePhaseOnly: boolean,
+}
+
+local GadgetCatalog = {}
+
+GadgetCatalog.ORDER = {
+	"SCANNER",
+	"POLARITY_FLIP",
+	"OVERCHARGE_2X",
+	"EJECT_POD",
+	"SHOCK_CLAMPS",
+	"ENERGY_SHIELD",
+	"UNO_REFLECTOR",
+	"STEAL_CLAW",
+} :: { GadgetId }
+
+GadgetCatalog.ITEMS = {
+	SCANNER = {
+		id = "SCANNER",
+		name = "X-Ray Scanner",
+		shortCode = "SCAN",
+		icon = "🔍",
+		description = "Peek inside the Tesla Turret to see if the next Plasma Pod is LIVE or DUD.",
+		color = Color3.fromRGB(56, 189, 248),
+		requiresTarget = false,
+		chargePhaseOnly = false,
+	},
+	POLARITY_FLIP = {
+		id = "POLARITY_FLIP",
+		name = "Polarity Inverter",
+		shortCode = "FLIP",
+		icon = "🔄",
+		description = "Invert the current Plasma Pod polarity (LIVE <-> DUD).",
+		color = Color3.fromRGB(168, 85, 247),
+		requiresTarget = false,
+		chargePhaseOnly = false,
+	},
+	OVERCHARGE_2X = {
+		id = "OVERCHARGE_2X",
+		name = "2X Voltage Coil",
+		shortCode = "2X ZAP",
+		icon = "⚡",
+		description = "Supercharge the turret beam: your next LIVE surge zaps 2 Hearts!",
+		color = Color3.fromRGB(249, 115, 22),
+		requiresTarget = false,
+		chargePhaseOnly = false,
+	},
+	EJECT_POD = {
+		id = "EJECT_POD",
+		name = "Pod Ejector",
+		shortCode = "EJECT",
+		icon = "💨",
+		description = "Vent the current Plasma Pod out of the turret harmlessly.",
+		color = Color3.fromRGB(234, 179, 8),
+		requiresTarget = false,
+		chargePhaseOnly = false,
+	},
+	SHOCK_CLAMPS = {
+		id = "SHOCK_CLAMPS",
+		name = "Shock Clamps",
+		shortCode = "CLAMP",
+		icon = "⛓",
+		description = "Clamp a rival's chair: skips their charge turn and locks them out of Turret Control.",
+		color = Color3.fromRGB(148, 163, 184),
+		requiresTarget = true,
+		chargePhaseOnly = true,
+	},
+	ENERGY_SHIELD = {
+		id = "ENERGY_SHIELD",
+		name = "Energy Shield",
+		shortCode = "SHIELD",
+		icon = "🛡",
+		description = "Deploys a personal dome that blocks 100% of the next LIVE surge (even 2X!).",
+		color = Color3.fromRGB(34, 197, 94),
+		requiresTarget = false,
+		chargePhaseOnly = false,
+	},
+	UNO_REFLECTOR = {
+		id = "UNO_REFLECTOR",
+		name = "Uno Reflector",
+		shortCode = "REFLECT",
+		icon = "🧲",
+		description = "Next time a rival aims the Tesla Turret at you, the beam bounces 180 deg back at THEM!",
+		color = Color3.fromRGB(244, 63, 94),
+		requiresTarget = false,
+		chargePhaseOnly = false,
+	},
+	STEAL_CLAW = {
+		id = "STEAL_CLAW",
+		name = "Magnet Claw",
+		shortCode = "STEAL",
+		icon = "🦾",
+		description = "Snatch a random gadget straight off a rival's control tray!",
+		color = Color3.fromRGB(16, 185, 129),
+		requiresTarget = true,
+		chargePhaseOnly = false,
+	},
+} :: { [GadgetId]: GadgetMeta }
+
+function GadgetCatalog.PickRandom(): GadgetId
+	local idx = math.random(1, #GadgetCatalog.ORDER)
+	return GadgetCatalog.ORDER[idx]
+end
+
+return GadgetCatalog
+]]></ProtectedString>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="RBX0012">
+          <Properties>
+            <string name="Name">GameConfig</string>
+            <ProtectedString name="Source"><![CDATA[--!strict
+-- GameConfig.luau
+-- Core tuning constants for VOLTAGE CIRCLE (100% Roblox-compliant Reactor Survival Arena)
+
+local GameConfig = {
+	GAME_TITLE = "VOLTAGE CIRCLE",
+	MAX_CHARGE = 21, -- Target Reactor Charge in Gigawatts (GW); exceeding 21 triggers Overload
+	STARTING_HEARTS = 3,
+	VIP_BONUS_HEARTS = 1,
+	MAX_GADGETS = 4,
+	EXTRA_SLOT_MAX_GADGETS = 5,
+	MAX_GADGETS_PER_TURN = 2,
+
+	-- Pacing & Anti-AFK Timers (tuned for snappy 300+ CCU retention)
+	TURN_TIME_SEC = 14,
+	TURRET_AIM_TIME_SEC = 12,
+	QUEUE_COUNTDOWN_SEC = 8, -- Auto-fills unfilled seats with smart R15 AI Bots so players never wait
+	PANIC_PROMPT_SEC = 5, -- Impulse survival window when targeted at 1 Heart or Overloaded
+	REVIVE_WINDOW_SEC = 8, -- Second-chance defibrillator window when dropping to 0 Hearts
+	ROUND_INTERMISSION_SEC = 3,
+
+	-- Multi-Table Server Capacity (3 arenas x 6 seats = 18 active players + lobby spectators)
+	ARENA_COUNT = 3,
+	MIN_PLAYERS_PER_TABLE = 2,
+	MAX_PLAYERS_PER_TABLE = 6,
+
+	-- Cross-server Auto-Matchmaking Queue Settings
+	QUEUE_MODES = {
+		DUEL = { id = "DUEL", label = "2P DUEL", seats = 2, color = Color3.fromRGB(56, 189, 248) },
+		CLASSIC = { id = "CLASSIC", label = "4P CLASSIC", seats = 4, color = Color3.fromRGB(234, 179, 8) },
+		CHAOS = { id = "CHAOS", label = "6P CHAOS", seats = 6, color = Color3.fromRGB(239, 68, 68) },
+	},
+
+	-- Free-to-Play Currency ("Volts") & Daily Streak Retention Rewards
+	VOLTS_PER_ROUND_SURVIVED = 15,
+	VOLTS_PER_ELIMINATION = 35,
+	VOLTS_PER_WIN = 120,
+	VIP_VOLTS_MULTIPLIER = 1.5,
+	DAILY_LOGIN_VOLTS = { 100, 150, 225, 300, 400, 550, 1000 },
+	COWARD_CHARGE_THRESHOLD = 16, -- Standing below 16 with 3+ players triggers Low-Power Surge Check
+
+	-- Energy Cell Pool Values (1..10 GW, plus rare Super Cell = instant 21 GW!)
+	CELL_VALUES = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 10 },
+	SUPER_CELL_CHANCE = 0.04,
+}
+
+return GameConfig
+]]></ProtectedString>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="RBX0013">
+          <Properties>
+            <string name="Name">MonetizationConfig</string>
+            <ProtectedString name="Source"><![CDATA[--!strict
+-- MonetizationConfig.luau
+-- Deterministic Robux Developer Products & Gamepasses (100% Compliant — ZERO paid random lootboxes!)
+-- Replace placeholder 0 IDs with your published Roblox Creator Dashboard Developer Product & Gamepass IDs.
+
+export type DevProductMeta = {
+	key: string,
+	productId: number, -- Replace 0 with your real Developer Product ID after publishing!
+	robuxPrice: number,
+	title: string,
+	shortLabel: string,
+	description: string,
+	icon: string,
+	category: "SURVIVAL" | "OP_POWER",
+	accentColor: Color3,
+}
+
+export type GamepassMeta = {
+	key: string,
+	gamepassId: number, -- Replace 0 with your real Gamepass ID after publishing!
+	robuxPrice: number,
+	title: string,
+	description: string,
+	icon: string,
+}
+
+local MonetizationConfig = {}
+
+-- Developer Products: Impulse Survival Prompts (when stuck / about to lose) + OP Powers
+MonetizationConfig.PRODUCTS = {
+	EMERGENCY_REVIVE = {
+		key = "EMERGENCY_REVIVE",
+		productId = 0,
+		robuxPrice = 39,
+		title = "EMERGENCY DEFIB REVIVE",
+		shortLabel = "⚡ REVIVE + SHIELD",
+		description = "Jump back into the chair with 2 Hearts + an active Energy Shield for instant payback!",
+		icon = "⚡",
+		category = "SURVIVAL",
+		accentColor = Color3.fromRGB(34, 197, 94),
+	},
+	PANIC_TITAN_SHIELD = {
+		key = "PANIC_TITAN_SHIELD",
+		productId = 0,
+		robuxPrice = 25,
+		title = "INSTANT TITAN SHIELD",
+		shortLabel = "🛡 BLOCK THIS ZAP",
+		description = "Deploy an indestructible plasma barrier right now — blocks 100% of this surge!",
+		icon = "🛡",
+		category = "SURVIVAL",
+		accentColor = Color3.fromRGB(56, 189, 248),
+	},
+	PANIC_UNO_REFLECT = {
+		key = "PANIC_UNO_REFLECT",
+		productId = 0,
+		robuxPrice = 49,
+		title = "INSTANT UNO REFLECT",
+		shortLabel = "🧲 BOUNCE BACK!",
+		description = "Hijack the turret mirror right now and bounce this lethal blast 180 deg back at the attacker!",
+		icon = "🧲",
+		category = "SURVIVAL",
+		accentColor = Color3.fromRGB(244, 63, 94),
+	},
+	OP_PERFECT_21 = {
+		key = "OP_PERFECT_21",
+		productId = 0,
+		robuxPrice = 35,
+		title = "PERFECT 21 OVERDRIVE",
+		shortLabel = "👑 LOCK 21 + 2X",
+		description = "Instantly set your Reactor Gauge to an exact 21 GW AND arm a 2X Voltage Coil!",
+		icon = "👑",
+		category = "OP_POWER",
+		accentColor = Color3.fromRGB(234, 179, 8),
+	},
+	OP_XRAY_VISION = {
+		key = "OP_XRAY_VISION",
+		productId = 0,
+		robuxPrice = 29,
+		title = "FULL X-RAY VISION",
+		shortLabel = "👁️ X-RAY ALL",
+		description = "Reveals the next 3 Plasma Pods (LIVE/DUD) AND reveals every rival's hidden Base Cell this round!",
+		icon = "👁️",
+		category = "OP_POWER",
+		accentColor = Color3.fromRGB(56, 189, 248),
+	},
+	OP_EMP_NUKE = {
+		key = "OP_EMP_NUKE",
+		productId = 0,
+		robuxPrice = 99,
+		title = "ORBITAL EMP TABLE NUKE",
+		shortLabel = "💥 EMP NUKE ALL",
+		description = "Unleash a massive lightning storm that zaps -1 Heart off EVERY rival at the table!",
+		icon = "💥",
+		category = "OP_POWER",
+		accentColor = Color3.fromRGB(239, 68, 68),
+	},
+} :: { [string]: DevProductMeta }
+
+-- Permanent Gamepasses for steady recurring Robux revenue
+MonetizationConfig.GAMEPASSES = {
+	VIP_HIGH_VOLTAGE = {
+		key = "VIP_HIGH_VOLTAGE",
+		gamepassId = 0,
+		robuxPrice = 299,
+		title = "VIP High-Voltage Pass",
+		description = "+1 Max Heart (4 Hearts), Golden Throne aura, [VIP] chat badge, and 1.5x Volts!",
+		icon = "👑",
+	},
+	EXTRA_GADGET_SLOT = {
+		key = "EXTRA_GADGET_SLOT",
+		gamepassId = 0,
+		robuxPrice = 199,
+		title = "Tactical Loadout Pass",
+		description = "Hold 5 gadgets at once + start every match with a free Energy Shield!",
+		icon = "🎒",
+	},
+	POD_ODDS_TRACKER = {
+		key = "POD_ODDS_TRACKER",
+		gamepassId = 0,
+		robuxPrice = 149,
+		title = "Live Pod Probability HUD",
+		description = "Always see the exact % LIVE vs % DUD chance right on your screen!",
+		icon = "📊",
+	},
+} :: { [string]: GamepassMeta }
+
+function MonetizationConfig.FindProductById(productId: number): DevProductMeta?
+	if productId == 0 then
+		return nil
+	end
+	for _, meta in pairs(MonetizationConfig.PRODUCTS) do
+		if meta.productId == productId then
+			return meta
+		end
+	end
+	return nil
+end
+
+return MonetizationConfig
+]]></ProtectedString>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="RBX0014">
+          <Properties>
+            <string name="Name">Remotes</string>
+            <ProtectedString name="Source"><![CDATA[--!strict
+-- Remotes.luau
+-- Creates and exposes typed RemoteEvent instances in ReplicatedStorage.VoltageRemotes
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local FOLDER_NAME = "VoltageRemotes"
+local REMOTE_NAMES = {
+	"PlayerAction", -- Client -> Server: Charge, Lock, UseGadget, SelectTarget, DrainCore, QuickTaunt, RequestPower, SkipPrompt, JoinQueue, LeaveQueue
+	"StateUpdate", -- Server -> Client: Full sanitized table match snapshot for viewer
+	"SurvivalPrompt", -- Server -> Client: Dramatic "STUCK / ABOUT TO DIE" Robux impulse prompt
+	"MatchmakingUpdate", -- Server -> Client: Queue status, countdown, cross-server matchmaking state
+	"TableFX", -- Server -> Client: Turret aim, lightning beam VFX, overload sparks, EMP nuke cutscene, speech bubble
+	"BannerToast", -- Server -> Client: Big clear top banner message
+}
+
+export type RemoteMap = {
+	PlayerAction: RemoteEvent,
+	StateUpdate: RemoteEvent,
+	SurvivalPrompt: RemoteEvent,
+	MatchmakingUpdate: RemoteEvent,
+	TableFX: RemoteEvent,
+	BannerToast: RemoteEvent,
+}
+
+local Remotes = {}
+local cached: RemoteMap? = nil
+
+function Remotes.Get(): RemoteMap
+	if cached then
+		return cached
+	end
+
+	local folder: Folder
+	if RunService:IsServer() then
+		local existing = ReplicatedStorage:FindFirstChild(FOLDER_NAME)
+		if existing and existing:IsA("Folder") then
+			folder = existing
+		else
+			folder = Instance.new("Folder")
+			folder.Name = FOLDER_NAME
+			folder.Parent = ReplicatedStorage
+		end
+
+		for _, name in ipairs(REMOTE_NAMES) do
+			if not folder:FindFirstChild(name) then
+				local ev = Instance.new("RemoteEvent")
+				ev.Name = name
+				ev.Parent = folder
+			end
+		end
+	else
+		folder = ReplicatedStorage:WaitForChild(FOLDER_NAME) :: Folder
+	end
+
+	local map: any = {}
+	for _, name in ipairs(REMOTE_NAMES) do
+		map[name] = folder:WaitForChild(name)
+	end
+
+	cached = map :: RemoteMap
+	return cached :: RemoteMap
+end
+
+return Remotes
+]]></ProtectedString>
+          </Properties>
+        </Item>
+    </Item>
+  </Item>
+  <Item class="ServerScriptService" referent="RBX0005">
+    <Properties>
+      <string name="Name">ServerScriptService</string>
+    </Properties>
+      <Item class="ModuleScript" referent="RBX0015">
+        <Properties>
+          <string name="Name">ArenaBuilder</string>
+          <ProtectedString name="Source"><![CDATA[--!strict
+-- ArenaBuilder.luau
+-- Procedurally constructs the Neon Social Hub, 3 Auto-Matchmaking Queue Pads, and 3 Multi-Table Voltage Arenas
+-- inside Workspace on server startup so the game works immediately on any Roblox Baseplate!
+
+local Lighting = game:GetService("Lighting")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local GameConfig = require(Shared:WaitForChild("GameConfig"))
+
+export type SeatRig = {
+	seatIndex: number,
+	seat: Seat,
+	chairGroup: Model,
+	statusLabel: TextLabel,
+	heartsLabel: TextLabel,
+	chargeLabel: TextLabel,
+	ringPart: Part,
+	shieldDome: Part,
+	targetAttach: Attachment,
+	worldPos: Vector3,
+}
+
+export type ArenaRig = {
+	arenaId: number,
+	center: Vector3,
+	model: Model,
+	turretPivot: Part,
+	turretBarrel: Part,
+	turretOriginAttach: Attachment,
+	laserBeam: Beam,
+	seats: { SeatRig },
+}
+
+export type QueuePadRig = {
+	modeId: string,
+	pad: Part,
+	titleLabel: TextLabel,
+	statusLabel: TextLabel,
+}
+
+local ArenaBuilder = {}
+
+local function makePart(props: {
+	name: string,
+	size: Vector3,
+	cframe: CFrame,
+	color: Color3,
+	material: Enum.Material?,
+	shape: Enum.PartType?,
+	transparency: number?,
+	canCollide: boolean?,
+	parent: Instance,
+}): Part
+	local p = Instance.new("Part")
+	p.Name = props.name
+	p.Size = props.size
+	p.CFrame = props.cframe
+	p.Color = props.color
+	p.Material = props.material or Enum.Material.SmoothPlastic
+	if props.shape then
+		p.Shape = props.shape
+	end
+	p.Transparency = props.transparency or 0
+	p.Anchored = true
+	p.CanCollide = if props.canCollide ~= nil then props.canCollide else true
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = props.parent
+	return p
+end
+
+local function configureAtmosphere()
+	Lighting.ClockTime = 0
+	Lighting.Brightness = 1.6
+	Lighting.Ambient = Color3.fromRGB(28, 34, 48)
+	Lighting.OutdoorAmbient = Color3.fromRGB(18, 22, 34)
+	Lighting.FogColor = Color3.fromRGB(10, 14, 24)
+	Lighting.FogStart = 60
+	Lighting.FogEnd = 240
+
+	local bloom = Lighting:FindFirstChildOfClass("BloomEffect") or Instance.new("BloomEffect")
+	bloom.Intensity = 0.65
+	bloom.Size = 20
+	bloom.Threshold = 1.15
+	bloom.Parent = Lighting
+end
+
+local function buildBillboard(parent: BasePart, offset: Vector3, size: UDim2): (BillboardGui, TextLabel, TextLabel, TextLabel)
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "SeatStatusGui"
+	bb.Size = size
+	bb.StudsOffset = offset
+	bb.AlwaysOnTop = true
+	bb.MaxDistance = 85
+	bb.Parent = parent
+
+	local bg = Instance.new("Frame")
+	bg.Size = UDim2.fromScale(1, 1)
+	bg.BackgroundColor3 = Color3.fromRGB(12, 16, 24)
+	bg.BackgroundTransparency = 0.18
+	bg.Parent = bb
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 8)
+	corner.Parent = bg
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(56, 189, 248)
+	stroke.Thickness = 2
+	stroke.Parent = bg
+
+	local statusLabel = Instance.new("TextLabel")
+	statusLabel.Size = UDim2.new(1, -8, 0.3, 0)
+	statusLabel.Position = UDim2.new(0, 4, 0, 2)
+	statusLabel.BackgroundTransparency = 1
+	statusLabel.Font = Enum.Font.GothamBold
+	statusLabel.TextColor3 = Color3.fromRGB(226, 232, 240)
+	statusLabel.TextScaled = true
+	statusLabel.Text = "EMPTY SEAT"
+	statusLabel.Parent = bg
+
+	local chargeLabel = Instance.new("TextLabel")
+	chargeLabel.Size = UDim2.new(1, -8, 0.38, 0)
+	chargeLabel.Position = UDim2.new(0, 4, 0.3, 0)
+	chargeLabel.BackgroundTransparency = 1
+	chargeLabel.Font = Enum.Font.GothamBlack
+	chargeLabel.TextColor3 = Color3.fromRGB(250, 204, 21)
+	chargeLabel.TextScaled = true
+	chargeLabel.Text = "0 GW"
+	chargeLabel.Parent = bg
+
+	local heartsLabel = Instance.new("TextLabel")
+	heartsLabel.Size = UDim2.new(1, -8, 0.3, 0)
+	heartsLabel.Position = UDim2.new(0, 4, 0.68, 0)
+	heartsLabel.BackgroundTransparency = 1
+	heartsLabel.Font = Enum.Font.GothamBold
+	heartsLabel.TextColor3 = Color3.fromRGB(239, 68, 68)
+	heartsLabel.TextScaled = true
+	heartsLabel.Text = "❤️❤️❤️"
+	heartsLabel.Parent = bg
+
+	return bb, statusLabel, chargeLabel, heartsLabel
+end
+
+local function buildSingleArena(root: Folder, arenaId: number, center: Vector3): ArenaRig
+	local model = Instance.new("Model")
+	model.Name = "VoltageArena_" .. tostring(arenaId)
+	model.Parent = root
+
+	-- Arena Floor Deck
+	makePart({
+		name = "ArenaDeck",
+		size = Vector3.new(44, 1.5, 44),
+		cframe = CFrame.new(center + Vector3.new(0, -0.75, 0)),
+		color = Color3.fromRGB(16, 20, 30),
+		material = Enum.Material.Metal,
+		parent = model,
+	})
+
+	-- Neon Perimeter Trim
+	makePart({
+		name = "ArenaGlowRing",
+		size = Vector3.new(0.4, 34, 34),
+		cframe = CFrame.new(center + Vector3.new(0, 0.05, 0)) * CFrame.Angles(0, 0, math.pi / 2),
+		color = Color3.fromRGB(30, 64, 175),
+		material = Enum.Material.Neon,
+		shape = Enum.PartType.Cylinder,
+		transparency = 0.55,
+		canCollide = false,
+		parent = model,
+	})
+
+	-- Center Octagonal Reactor Table
+	local tableY = center.Y + 3.2
+	makePart({
+		name = "TablePedestal",
+		size = Vector3.new(3.0, 5.5, 5.5),
+		cframe = CFrame.new(center + Vector3.new(0, 1.5, 0)) * CFrame.Angles(0, 0, math.pi / 2),
+		color = Color3.fromRGB(22, 26, 36),
+		material = Enum.Material.Metal,
+		shape = Enum.PartType.Cylinder,
+		parent = model,
+	})
+
+	makePart({
+		name = "TableSurface",
+		size = Vector3.new(0.8, 16, 16),
+		cframe = CFrame.new(center + Vector3.new(0, 3.1, 0)) * CFrame.Angles(0, 0, math.pi / 2),
+		color = Color3.fromRGB(13, 32, 34),
+		material = Enum.Material.Glass,
+		shape = Enum.PartType.Cylinder,
+		parent = model,
+	})
+
+	-- Overhead Arena Spotlight
+	local lamp = makePart({
+		name = "ArenaSpotLamp",
+		size = Vector3.new(1, 5, 5),
+		cframe = CFrame.new(center + Vector3.new(0, 22, 0)) * CFrame.Angles(0, 0, math.pi / 2),
+		color = Color3.fromRGB(186, 230, 253),
+		material = Enum.Material.Neon,
+		shape = Enum.PartType.Cylinder,
+		canCollide = false,
+		parent = model,
+	})
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(186, 230, 253)
+	light.Brightness = 3.2
+	light.Range = 54
+	light.Parent = lamp
+
+	-- Center Automated Tesla Plasma Turret
+	local turretPivot = makePart({
+		name = "TurretPivot",
+		size = Vector3.new(2.2, 1.6, 2.2),
+		cframe = CFrame.new(center.X, tableY + 1.1, center.Z),
+		color = Color3.fromRGB(30, 36, 48),
+		material = Enum.Material.Metal,
+		parent = model,
+	})
+
+	local coreOrb = makePart({
+		name = "PlasmaCoreOrb",
+		size = Vector3.new(1.5, 1.5, 1.5),
+		cframe = turretPivot.CFrame * CFrame.new(0, 1.0, 0),
+		color = Color3.fromRGB(56, 189, 248),
+		material = Enum.Material.Neon,
+		shape = Enum.PartType.Ball,
+		canCollide = false,
+		parent = turretPivot,
+	})
+	coreOrb.Anchored = true
+
+	local turretBarrel = makePart({
+		name = "TurretEmitter",
+		size = Vector3.new(0.85, 0.85, 4.4),
+		cframe = turretPivot.CFrame * CFrame.new(0, 0.3, -2.4),
+		color = Color3.fromRGB(239, 68, 68),
+		material = Enum.Material.Neon,
+		canCollide = false,
+		parent = turretPivot,
+	})
+
+	local turretOriginAttach = Instance.new("Attachment")
+	turretOriginAttach.Name = "BeamOrigin"
+	turretOriginAttach.Position = Vector3.new(0, 0, -2.2)
+	turretOriginAttach.Parent = turretBarrel
+
+	local laserBeam = Instance.new("Beam")
+	laserBeam.Name = "TeslaLaserBeam"
+	laserBeam.Attachment0 = turretOriginAttach
+	laserBeam.Color = ColorSequence.new(Color3.fromRGB(239, 68, 68))
+	laserBeam.Width0 = 0.25
+	laserBeam.Width1 = 0.15
+	laserBeam.LightEmission = 1
+	laserBeam.Enabled = false
+	laserBeam.Parent = turretBarrel
+
+	-- 6 Radial Containment Chairs (R15 Seats around the Reactor Table)
+	local seats: { SeatRig } = {}
+	local seatRadius = 11.2
+	for i = 1, 6 do
+		local angle = ((i - 1) / 6) * math.pi * 2
+		local pos = Vector3.new(center.X + math.cos(angle) * seatRadius, center.Y + 2.2, center.Z + math.sin(angle) * seatRadius)
+		local lookCFrame = CFrame.lookAt(pos, Vector3.new(center.X, pos.Y, center.Z))
+
+		local chairModel = Instance.new("Model")
+		chairModel.Name = "SeatChair_" .. tostring(i)
+		chairModel.Parent = model
+
+		local seat = Instance.new("Seat")
+		seat.Name = "ContainmentSeat"
+		seat.Size = Vector3.new(3.2, 0.8, 3.2)
+		seat.CFrame = lookCFrame
+		seat.Color = Color3.fromRGB(30, 35, 46)
+		seat.Material = Enum.Material.Metal
+		seat.Anchored = true
+		seat.Disabled = true -- Controlled by Matchmaking / TableMatchController
+		seat.Parent = chairModel
+
+		makePart({
+			name = "ChairBack",
+			size = Vector3.new(3.2, 4.4, 0.6),
+			cframe = lookCFrame * CFrame.new(0, 2.0, 1.5),
+			color = Color3.fromRGB(20, 24, 34),
+			material = Enum.Material.Metal,
+			parent = chairModel,
+		})
+
+		local ringPart = makePart({
+			name = "ChairGlowRing",
+			size = Vector3.new(0.25, 5.2, 5.2),
+			cframe = CFrame.new(pos.X, center.Y + 0.15, pos.Z) * CFrame.Angles(0, 0, math.pi / 2),
+			color = Color3.fromRGB(56, 189, 248),
+			material = Enum.Material.Neon,
+			shape = Enum.PartType.Cylinder,
+			canCollide = false,
+			parent = chairModel,
+		})
+
+		-- Translucent Energy Shield Dome (visible when player equips Energy Shield!)
+		local shieldDome = makePart({
+			name = "EnergyShieldDome",
+			size = Vector3.new(6.8, 6.8, 6.8),
+			cframe = lookCFrame * CFrame.new(0, 2.2, 0),
+			color = Color3.fromRGB(34, 197, 94),
+			material = Enum.Material.ForceField,
+			shape = Enum.PartType.Ball,
+			transparency = 1,
+			canCollide = false,
+			parent = chairModel,
+		})
+
+		local targetAttach = Instance.new("Attachment")
+		targetAttach.Name = "ZapTarget"
+		targetAttach.Position = Vector3.new(0, 2.4, 0)
+		targetAttach.Parent = seat
+
+		local _, statusLabel, chargeLabel, heartsLabel = buildBillboard(seat, Vector3.new(0, 6.4, 0), UDim2.fromOffset(180, 74))
+
+		table.insert(seats, {
+			seatIndex = i,
+			seat = seat,
+			chairGroup = chairModel,
+			statusLabel = statusLabel,
+			heartsLabel = heartsLabel,
+			chargeLabel = chargeLabel,
+			ringPart = ringPart,
+			shieldDome = shieldDome,
+			targetAttach = targetAttach,
+			worldPos = pos,
+		})
+	end
+
+	return {
+		arenaId = arenaId,
+		center = center,
+		model = model,
+		turretPivot = turretPivot,
+		turretBarrel = turretBarrel,
+		turretOriginAttach = turretOriginAttach,
+		laserBeam = laserBeam,
+		seats = seats,
+	}
+end
+
+function ArenaBuilder.BuildWorld(): ({ ArenaRig }, { QueuePadRig }, Vector3)
+	configureAtmosphere()
+
+	local existing = Workspace:FindFirstChild("VoltageCircleWorld")
+	if existing then
+		existing:Destroy()
+	end
+
+	local root = Instance.new("Folder")
+	root.Name = "VoltageCircleWorld"
+	root.Parent = Workspace
+
+	-- 1. Neon Social Lobby Hub at origin (0, 0, 0)
+	local lobbyCenter = Vector3.new(0, 0, 0)
+	makePart({
+		name = "LobbyFloor",
+		size = Vector3.new(76, 2, 76),
+		cframe = CFrame.new(0, -1, 0),
+		color = Color3.fromRGB(15, 20, 32),
+		material = Enum.Material.SmoothPlastic,
+		parent = root,
+	})
+
+	local spawnLoc = Instance.new("SpawnLocation")
+	spawnLoc.Name = "LobbySpawn"
+	spawnLoc.Size = Vector3.new(12, 1, 12)
+	spawnLoc.CFrame = CFrame.new(0, 0.5, 18)
+	spawnLoc.Color = Color3.fromRGB(30, 58, 138)
+	spawnLoc.Material = Enum.Material.Neon
+	spawnLoc.Anchored = true
+	spawnLoc.Neutral = true
+	spawnLoc.Parent = root
+
+	-- Welcome Sign Archway
+	local signPart = makePart({
+		name = "LobbySign",
+		size = Vector3.new(28, 6, 1.2),
+		cframe = CFrame.new(0, 12, -24),
+		color = Color3.fromRGB(17, 24, 39),
+		material = Enum.Material.Metal,
+		parent = root,
+	})
+	local sg = Instance.new("SurfaceGui")
+	sg.Face = Enum.NormalId.Back
+	sg.Parent = signPart
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.fromScale(1, 0.6)
+	title.BackgroundTransparency = 1
+	title.Font = Enum.Font.GothamBlack
+	title.Text = "⚡ VOLTAGE CIRCLE — REACH 21 GW · SURVIVE THE TURRET ⚡"
+	title.TextColor3 = Color3.fromRGB(250, 204, 21)
+	title.TextScaled = true
+	title.Parent = sg
+	local sub = Instance.new("TextLabel")
+	sub.Size = UDim2.fromScale(1, 0.4)
+	sub.Position = UDim2.fromScale(0, 0.6)
+	sub.BackgroundTransparency = 1
+	sub.Font = Enum.Font.GothamBold
+	sub.Text = "STEP ON A GLOWING QUEUE PAD OR PRESS PLAY NOW FOR INSTANT AUTO-MATCH!"
+	sub.TextColor3 = Color3.fromRGB(56, 189, 248)
+	sub.TextScaled = true
+	sub.Parent = sg
+
+	-- 2. Three Auto-Matchmaking Queue Pads (2P DUEL, 4P CLASSIC, 6P CHAOS)
+	local queuePads: { QueuePadRig } = {}
+	local modeOrder = { "DUEL", "CLASSIC", "CHAOS" }
+	for idx, modeId in ipairs(modeOrder) do
+		local meta = (GameConfig.QUEUE_MODES :: any)[modeId]
+		local xPos = (idx - 2) * 16
+		local pad = makePart({
+			name = "QueuePad_" .. modeId,
+			size = Vector3.new(11, 0.8, 11),
+			cframe = CFrame.new(xPos, 0.4, -10),
+			color = meta.color,
+			material = Enum.Material.Neon,
+			parent = root,
+		})
+
+		local _, titleLbl, statusLbl = buildBillboard(pad, Vector3.new(0, 6.2, 0), UDim2.fromOffset(200, 76))
+		titleLbl.Text = "⚡ " .. meta.label
+		titleLbl.TextColor3 = meta.color
+		statusLbl.Text = "0 / " .. tostring(meta.seats) .. " READY"
+
+		table.insert(queuePads, {
+			modeId = modeId,
+			pad = pad,
+			titleLabel = titleLbl,
+			statusLabel = statusLbl,
+		})
+	end
+
+	-- 3. Three Multi-Table Voltage Arenas spaced cleanly behind the Lobby
+	local arenas: { ArenaRig } = {}
+	for i = 1, GameConfig.ARENA_COUNT do
+		local ax = (i - 2) * 66
+		local az = -82
+		local arena = buildSingleArena(root, i, Vector3.new(ax, 0, az))
+		table.insert(arenas, arena)
+	end
+
+	return arenas, queuePads, lobbyCenter + Vector3.new(0, 4, 18)
+end
+
+return ArenaBuilder
+]]></ProtectedString>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="RBX0016">
+        <Properties>
+          <string name="Name">BotBrain</string>
+          <ProtectedString name="Source"><![CDATA[--!strict
+-- BotBrain.luau
+-- Spawns stylized R15 AI Bot competitors for instant zero-wait matchmaking backfill and runs smart Reactor AI.
+
+local Chat = game:GetService("Chat")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local GadgetCatalog = require(Shared:WaitForChild("GadgetCatalog"))
+local GameConfig = require(Shared:WaitForChild("GameConfig"))
+
+local BOT_NAMES = {
+	"VoltViper",
+	"CyberSora",
+	"NeonMarek",
+	"TeslaVega",
+	"ArcKain",
+	"PulseNyx",
+	"SparkZero",
+	"OmegaBot",
+}
+
+local BOT_ACCENTS = {
+	Color3.fromRGB(239, 68, 68),
+	Color3.fromRGB(56, 189, 248),
+	Color3.fromRGB(34, 197, 94),
+	Color3.fromRGB(234, 179, 8),
+	Color3.fromRGB(168, 85, 247),
+	Color3.fromRGB(244, 63, 94),
+}
+
+local BARKS = {
+	charge = { "Charging!", "Going higher.", "Push it!", "Not scared." },
+	lock = { "Locked in.", "Good enough.", "Beat that.", "Holding." },
+	taunt = { "Eat voltage!", "Lights out!", "My turret!", "Zap time!" },
+	cower = { "NOT ME!", "Aim away!", "Shield up?!", "Wait!!" },
+	celebrate = { "DUD! YES!", "Still alive!", "Too lucky!", "Easy!" },
+}
+
+local BotBrain = {}
+
+function BotBrain.PickName(index: number): string
+	return BOT_NAMES[((index - 1) % #BOT_NAMES) + 1]
+end
+
+-- Spawns a clean blocky stylized Roblox R15-proportioned Bot sitting directly on the Arena Seat
+function BotBrain.SpawnBotRig(name: string, seat: Seat, colorIndex: number): Model
+	local accent = BOT_ACCENTS[((colorIndex - 1) % #BOT_ACCENTS) + 1]
+	local rig = Instance.new("Model")
+	rig.Name = "Bot_" .. name
+
+	local torso = Instance.new("Part")
+	torso.Name = "UpperTorso"
+	torso.Size = Vector3.new(2.0, 2.2, 1.1)
+	torso.Color = Color3.fromRGB(24, 28, 40)
+	torso.Material = Enum.Material.SmoothPlastic
+	torso.Anchored = true
+	torso.CanCollide = false
+	torso.CFrame = seat.CFrame * CFrame.new(0, 1.9, 0)
+	torso.Parent = rig
+
+	local head = Instance.new("Part")
+	head.Name = "Head"
+	head.Size = Vector3.new(1.35, 1.35, 1.35)
+	head.Color = Color3.fromRGB(38, 44, 58)
+	head.Material = Enum.Material.Metal
+	head.Anchored = true
+	head.CanCollide = false
+	head.CFrame = torso.CFrame * CFrame.new(0, 1.75, 0)
+	head.Parent = rig
+
+	-- Glowing Neon Visor Strip
+	local visor = Instance.new("Part")
+	visor.Name = "NeonVisor"
+	visor.Size = Vector3.new(1.15, 0.3, 0.2)
+	visor.Color = accent
+	visor.Material = Enum.Material.Neon
+	visor.Anchored = true
+	visor.CanCollide = false
+	visor.CFrame = head.CFrame * CFrame.new(0, 0.1, -0.65)
+	visor.Parent = rig
+
+	-- Shoulders
+	for _, side in ipairs({ -1, 1 }) do
+		local arm = Instance.new("Part")
+		arm.Name = if side == -1 then "LeftArm" else "RightArm"
+		arm.Size = Vector3.new(0.85, 2.0, 0.85)
+		arm.Color = Color3.fromRGB(30, 35, 48)
+		arm.Material = Enum.Material.SmoothPlastic
+		arm.Anchored = true
+		arm.CanCollide = false
+		arm.CFrame = torso.CFrame * CFrame.new(side * 1.45, -0.1, -0.35) * CFrame.Angles(math.rad(35), 0, 0)
+		arm.Parent = rig
+	end
+
+	rig.PrimaryPart = torso
+	rig.Parent = seat.Parent
+	return rig
+end
+
+function BotBrain.Speak(rig: Model?, mood: string): string
+	local pool = (BARKS :: any)[mood] or BARKS.charge
+	local line = pool[math.random(1, #pool)]
+	if rig then
+		local head = rig:FindFirstChild("Head")
+		if head and head:IsA("BasePart") then
+			pcall(function()
+				Chat:Chat(head, line, Enum.ChatColor.Blue)
+			end)
+		end
+	end
+	return line
+end
+
+-- Decide whether the Bot should use a gadget, Charge (+1..10 GW), or Lock In
+function BotBrain.DecideChargeMove(
+	botCharge: number,
+	botHearts: number,
+	hasShield: boolean,
+	hasReflector: boolean,
+	knownPod: string?,
+	liveProb: number,
+	gadgets: { GadgetCatalog.GadgetId },
+	activeCount: number,
+	canStealTarget: boolean,
+	canClampTarget: boolean
+): (string, number?)
+	-- 1. Smart defensive / disruptive gadget check
+	for idx, gId in ipairs(gadgets) do
+		if gId == "UNO_REFLECTOR" and not hasReflector then
+			return "GADGET", idx
+		elseif gId == "ENERGY_SHIELD" and not hasShield and (botHearts <= 2 or liveProb >= 0.45) then
+			return "GADGET", idx
+		elseif gId == "SCANNER" and knownPod == nil then
+			return "GADGET", idx
+		elseif gId == "STEAL_CLAW" and canStealTarget and #gadgets <= 3 then
+			return "GADGET", idx
+		elseif gId == "SHOCK_CLAMPS" and canClampTarget then
+			return "GADGET", idx
+		elseif gId == "EJECT_POD" and knownPod == "LIVE" and botCharge >= 15 then
+			return "GADGET", idx
+		end
+	end
+
+	-- 2. Reactor Charge math (avoids Coward Threshold <16 when 3+ players remain!)
+	local overloadRisk = math.clamp((botCharge - 11) / 10, 0, 1)
+	local adjustedThreshold = 0.44
+	if activeCount >= 3 and botCharge < GameConfig.COWARD_CHARGE_THRESHOLD then
+		adjustedThreshold = 0.56
+	end
+	if hasShield or knownPod == "DUD" then
+		adjustedThreshold += 0.2
+	elseif knownPod == "LIVE" then
+		adjustedThreshold -= 0.14
+	end
+
+	if botCharge <= 11 or (botCharge < 19 and overloadRisk < adjustedThreshold) then
+		return "CHARGE", nil
+	end
+	return "LOCK", nil
+end
+
+-- Decide Turret Control action: Gadget, Drain Core (extra shot gamble), or Fire at Rival
+function BotBrain.DecideTurretMove(
+	knownPod: string?,
+	dudProb: number,
+	canDrainCore: boolean,
+	has2X: boolean,
+	gadgets: { GadgetCatalog.GadgetId }
+): (string, number?)
+	for idx, gId in ipairs(gadgets) do
+		if gId == "SCANNER" and knownPod == nil then
+			return "GADGET", idx
+		elseif gId == "POLARITY_FLIP" and knownPod == "DUD" and not canDrainCore then
+			return "GADGET", idx
+		elseif gId == "OVERCHARGE_2X" and not has2X and (knownPod == "LIVE" or (knownPod == nil and dudProb <= 0.35)) then
+			return "GADGET", idx
+		elseif gId == "EJECT_POD" and knownPod == "DUD" and not canDrainCore then
+			return "GADGET", idx
+		end
+	end
+
+	if canDrainCore and (knownPod == "DUD" or (knownPod == nil and dudProb >= 0.65)) then
+		return "DRAIN_CORE", nil
+	end
+
+	return "FIRE_RIVAL", nil
+end
+
+return BotBrain
+]]></ProtectedString>
+        </Properties>
+      </Item>
+      <Item class="Script" referent="RBX0017">
+        <Properties>
+          <string name="Name">Main</string>
+          <ProtectedString name="Source"><![CDATA[--!strict
+-- Main.server.luau
+-- Server bootstrapper for VOLTAGE CIRCLE (Roblox Multi-Table Survival Arena)
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Remotes = require(Shared:WaitForChild("Remotes"))
+
+local ArenaBuilder = require(script.Parent:WaitForChild("ArenaBuilder"))
+local MatchmakingService = require(script.Parent:WaitForChild("MatchmakingService"))
+local MonetizationService = require(script.Parent:WaitForChild("MonetizationService"))
+local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
+
+-- 1. Create Remotes & Build 3D Lobby + 3 Voltage Arenas
+local remotes = Remotes.Get()
+local arenas, queuePads, lobbySpawn = ArenaBuilder.BuildWorld()
+
+-- 2. Boot Player Data & Monetization
+PlayerDataService.Init()
+MonetizationService.Init()
+
+-- 3. Wire Robux Power Grant Callback -> Active Table Controller
+MonetizationService.SetPowerGrantCallback(function(player: Player, productKey: string): boolean
+	local ctrl = MatchmakingService.FindPlayerController(player)
+	if not ctrl then
+		return false
+	end
+	return ctrl:ApplyMonetizationPower(player, productKey)
+end)
+
+-- 4. Start Multi-Table Auto-Matchmaking
+MatchmakingService.Init(arenas, queuePads, lobbySpawn)
+
+-- 5. Route Client Actions securely on Server
+remotes.PlayerAction.OnServerEvent:Connect(function(player: Player, payload: any)
+	if type(payload) ~= "table" then
+		return
+	end
+	local act = payload.type
+	if act == "AUTO_MATCH" then
+		MatchmakingService.AutoMatch(player)
+		return
+	elseif act == "JOIN_QUEUE" and type(payload.modeId) == "string" then
+		MatchmakingService.JoinQueue(player, payload.modeId)
+		return
+	elseif act == "LEAVE_QUEUE" then
+		MatchmakingService.LeaveQueue(player)
+		return
+	elseif act == "BUY_GAMEPASS" and type(payload.gamepassKey) == "string" then
+		MonetizationService.PromptGamepass(player, payload.gamepassKey)
+		return
+	end
+
+	local ctrl = MatchmakingService.FindPlayerController(player)
+	if ctrl then
+		ctrl:HandleClientAction(player, payload)
+	end
+end)
+
+print("[VOLTAGE CIRCLE] Server booted cleanly — 3 Arenas + Auto-Matchmaking + Monetization ready!")
+]]></ProtectedString>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="RBX0018">
+        <Properties>
+          <string name="Name">MatchmakingService</string>
+          <ProtectedString name="Source"><![CDATA[--!strict
+-- MatchmakingService.luau
+-- Dual-Layer Auto-Matchmaking built for 300+ CCU liquidity:
+-- 1. In-Server Instant Queue Pads & Auto-Play Button (8s countdown + automatic R15 AI Bot backfill).
+-- 2. Cross-Server Global Matchmaking via MemoryStoreService + TeleportService:ReserveServer
+--    so players on smaller servers merge into full PvP lobbies seamlessly!
+
+local MemoryStoreService = game:GetService("MemoryStoreService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TeleportService = game:GetService("TeleportService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local GameConfig = require(Shared:WaitForChild("GameConfig"))
+local Remotes = require(Shared:WaitForChild("Remotes"))
+
+local ArenaBuilder = require(script.Parent:WaitForChild("ArenaBuilder"))
+local TableMatchController = require(script.Parent:WaitForChild("TableMatchController"))
+
+type QueueEntry = {
+	modeId: string,
+	players: { Player },
+	countdownEndsAt: number?,
+}
+
+local MatchmakingService = {}
+
+local queues: { [string]: QueueEntry } = {}
+local playerQueueMode: { [number]: string } = {}
+local controllers: { any } = {}
+local queuePads: { ArenaBuilder.QueuePadRig } = {}
+local globalQueueMap: MemoryStoreSortedMap? = nil
+
+local function initGlobalQueue()
+	if RunService:IsStudio() then
+		return
+	end
+	pcall(function()
+		globalQueueMap = MemoryStoreService:GetSortedMap("VoltageCircle_GlobalQueue_v1")
+	end)
+end
+
+local function updatePadDisplays()
+	for _, padRig in ipairs(queuePads) do
+		local q = queues[padRig.modeId]
+		local meta = (GameConfig.QUEUE_MODES :: any)[padRig.modeId]
+		if q and meta then
+			if q.countdownEndsAt then
+				local left = math.max(0, math.ceil(q.countdownEndsAt - os.clock()))
+				padRig.statusLabel.Text = string.format("%d/%d · STARTING %ds", #q.players, meta.seats, left)
+			else
+				padRig.statusLabel.Text = string.format("%d / %d READY", #q.players, meta.seats)
+			end
+		end
+	end
+end
+
+local function notifyQueueClients(modeId: string)
+	local q = queues[modeId]
+	local meta = (GameConfig.QUEUE_MODES :: any)[modeId]
+	if not q or not meta then
+		return
+	end
+	local remotes = Remotes.Get()
+	local left = if q.countdownEndsAt then math.max(0, math.ceil(q.countdownEndsAt - os.clock())) else GameConfig.QUEUE_COUNTDOWN_SEC
+	for _, p in ipairs(q.players) do
+		if p.Parent then
+			remotes.MatchmakingUpdate:FireClient(p, {
+				queued = true,
+				modeId = modeId,
+				label = meta.label,
+				count = #q.players,
+				needed = meta.seats,
+				countdown = left,
+			})
+		end
+	end
+end
+
+function MatchmakingService.FindPlayerController(player: Player): any?
+	for _, ctrl in ipairs(controllers) do
+		if ctrl.active and ctrl:GetContestantByPlayer(player) then
+			return ctrl
+		end
+	end
+	return nil
+end
+
+function MatchmakingService.LeaveQueue(player: Player)
+	local modeId = playerQueueMode[player.UserId]
+	if not modeId then
+		return
+	end
+	playerQueueMode[player.UserId] = nil
+	local q = queues[modeId]
+	if q then
+		for i = #q.players, 1, -1 do
+			if q.players[i] == player then
+				table.remove(q.players, i)
+			end
+		end
+		if #q.players == 0 then
+			q.countdownEndsAt = nil
+		end
+	end
+	if player.Parent then
+		Remotes.Get().MatchmakingUpdate:FireClient(player, { queued = false })
+	end
+	updatePadDisplays()
+end
+
+function MatchmakingService.JoinQueue(player: Player, modeId: string)
+	if MatchmakingService.FindPlayerController(player) then
+		return -- Already in an active match!
+	end
+	local targetMode = if (GameConfig.QUEUE_MODES :: any)[modeId] then modeId else "CLASSIC"
+	if playerQueueMode[player.UserId] == targetMode then
+		return
+	end
+	MatchmakingService.LeaveQueue(player)
+
+	local q = queues[targetMode]
+	local meta = (GameConfig.QUEUE_MODES :: any)[targetMode]
+	table.insert(q.players, player)
+	playerQueueMode[player.UserId] = targetMode
+
+	if not q.countdownEndsAt then
+		q.countdownEndsAt = os.clock() + GameConfig.QUEUE_COUNTDOWN_SEC
+	end
+
+	-- Publish ticket into MemoryStoreService for cross-server auto-matchmaking awareness
+	if globalQueueMap then
+		task.spawn(function()
+			pcall(function()
+				(globalQueueMap :: MemoryStoreSortedMap):SetAsync(
+					targetMode .. "_" .. tostring(player.UserId),
+					{ userId = player.UserId, jobId = game.JobId, mode = targetMode },
+					20
+				)
+			end)
+		end)
+	end
+
+	-- Launch instantly if the queue hit exact seat count!
+	if #q.players >= meta.seats then
+		MatchmakingService.LaunchQueue(targetMode)
+	else
+		notifyQueueClients(targetMode)
+		updatePadDisplays()
+	end
+end
+
+-- Auto-Matchmaking: picks the fullest active queue automatically (so players get human PvP fastest!)
+function MatchmakingService.AutoMatch(player: Player)
+	local bestMode = "CLASSIC"
+	local bestCount = -1
+	for modeId, q in pairs(queues) do
+		local meta = (GameConfig.QUEUE_MODES :: any)[modeId]
+		if #q.players > bestCount and #q.players < meta.seats then
+			bestCount = #q.players
+			bestMode = modeId
+		end
+	end
+	MatchmakingService.JoinQueue(player, bestMode)
+end
+
+function MatchmakingService.LaunchQueue(modeId: string)
+	local q = queues[modeId]
+	local meta = (GameConfig.QUEUE_MODES :: any)[modeId]
+	if not q or not meta or #q.players == 0 then
+		return
+	end
+
+	-- Pick first idle Arena Table inside this server
+	local freeCtrl: any = nil
+	for _, ctrl in ipairs(controllers) do
+		if not ctrl.active then
+			freeCtrl = ctrl
+			break
+		end
+	end
+
+	-- If all 3 tables in this server are full (18+ players!), reserve a fresh match server via TeleportService!
+	if not freeCtrl then
+		local batch: { Player } = {}
+		for i = 1, math.min(meta.seats, #q.players) do
+			local p = table.remove(q.players, 1) :: Player
+			playerQueueMode[p.UserId] = nil
+			table.insert(batch, p)
+		end
+		if #q.players == 0 then
+			q.countdownEndsAt = nil
+		end
+		if not RunService:IsStudio() and #batch > 0 then
+			pcall(function()
+				local code = TeleportService:ReserveServer(game.PlaceId)
+				TeleportService:TeleportToPrivateServer(game.PlaceId, code, batch)
+			end)
+		end
+		updatePadDisplays()
+		return
+	end
+
+	local humans: { Player } = {}
+	while #humans < meta.seats and #q.players > 0 do
+		local p = table.remove(q.players, 1) :: Player
+		playerQueueMode[p.UserId] = nil
+		if p.Parent then
+			table.insert(humans, p)
+			Remotes.Get().MatchmakingUpdate:FireClient(p, { queued = false })
+		end
+	end
+	q.countdownEndsAt = if #q.players > 0 then os.clock() + GameConfig.QUEUE_COUNTDOWN_SEC else nil
+	updatePadDisplays()
+
+	if #humans > 0 then
+		freeCtrl:StartMatch(humans, meta.seats)
+	end
+end
+
+function MatchmakingService.Init(arenas: { ArenaBuilder.ArenaRig }, pads: { ArenaBuilder.QueuePadRig }, lobbySpawn: Vector3)
+	initGlobalQueue()
+	queuePads = pads
+
+	for modeId, _ in pairs(GameConfig.QUEUE_MODES) do
+		queues[modeId] = { modeId = modeId, players = {}, countdownEndsAt = nil }
+	end
+
+	for _, arena in ipairs(arenas) do
+		local ctrl = TableMatchController.new(arena, lobbySpawn)
+		table.insert(controllers, ctrl)
+	end
+
+	-- Wire physical Queue Pad touch zones in the Neon Lobby!
+	local debounce: { [number]: number } = {}
+	for _, padRig in ipairs(queuePads) do
+		padRig.pad.Touched:Connect(function(hit)
+			local char = hit.Parent
+			if not char then
+				return
+			end
+			local p = Players:GetPlayerFromCharacter(char)
+			if not p then
+				return
+			end
+			local now = os.clock()
+			if debounce[p.UserId] and now - debounce[p.UserId] < 1.5 then
+				return
+			end
+			debounce[p.UserId] = now
+			MatchmakingService.JoinQueue(p, padRig.modeId)
+		end)
+	end
+
+	Players.PlayerRemoving:Connect(function(player)
+		MatchmakingService.LeaveQueue(player)
+	end)
+
+	-- 1Hz Matchmaking heartbeat: advances countdowns and launches with Bot backfill at 0s!
+	task.spawn(function()
+		while true do
+			task.wait(1)
+			local now = os.clock()
+			for modeId, q in pairs(queues) do
+				if #q.players > 0 and q.countdownEndsAt then
+					if now >= q.countdownEndsAt then
+						MatchmakingService.LaunchQueue(modeId)
+					else
+						notifyQueueClients(modeId)
+					end
+				end
+			end
+			updatePadDisplays()
+		end
+	end)
+end
+
+return MatchmakingService
+]]></ProtectedString>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="RBX0019">
+        <Properties>
+          <string name="Name">MonetizationService</string>
+          <ProtectedString name="Source"><![CDATA[--!strict
+-- MonetizationService.luau
+-- Server-authoritative Robux MarketplaceService + PolicyService compliance handler.
+-- All Developer Products are deterministic (0% randomized paid items) so they are permitted globally.
+
+local MarketplaceService = game:GetService("MarketplaceService")
+local Players = game:GetService("Players")
+local PolicyService = game:GetService("PolicyService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local MonetizationConfig = require(Shared:WaitForChild("MonetizationConfig"))
+local Remotes = require(Shared:WaitForChild("Remotes"))
+local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
+
+export type PowerGrantCallback = (player: Player, productKey: string) -> boolean
+
+local MonetizationService = {}
+local gamepassCache: { [number]: { [string]: boolean } } = {}
+local policyCache: { [number]: { ArePaidRandomItemsRestricted: boolean } } = {}
+local grantCallback: PowerGrantCallback? = nil
+
+function MonetizationService.SetPowerGrantCallback(cb: PowerGrantCallback)
+	grantCallback = cb
+end
+
+function MonetizationService.RefreshPlayerAccess(player: Player)
+	local passMap: { [string]: boolean } = {}
+	for key, gp in pairs(MonetizationConfig.GAMEPASSES) do
+		if gp.gamepassId > 0 then
+			local ok, owns = pcall(function()
+				return MarketplaceService:UserOwnsGamePassAsync(player.UserId, gp.gamepassId)
+			end)
+			passMap[key] = (ok and owns == true)
+		else
+			passMap[key] = false
+		end
+	end
+	gamepassCache[player.UserId] = passMap
+
+	-- Always query PolicyService on join for regional compliance readiness
+	local okPol, info = pcall(function()
+		return PolicyService:GetPolicyInfoForPlayerAsync(player)
+	end)
+	if okPol and type(info) == "table" then
+		policyCache[player.UserId] = {
+			ArePaidRandomItemsRestricted = info.ArePaidRandomItemsRestricted == true,
+		}
+	else
+		policyCache[player.UserId] = { ArePaidRandomItemsRestricted = true }
+	end
+end
+
+function MonetizationService.HasGamepass(player: Player, gamepassKey: string): boolean
+	local map = gamepassCache[player.UserId]
+	return if map then map[gamepassKey] == true else false
+end
+
+function MonetizationService.ArePaidRandomItemsRestricted(player: Player): boolean
+	local p = policyCache[player.UserId]
+	return if p then p.ArePaidRandomItemsRestricted else true
+end
+
+-- Client clicks an OP Power or Survival button -> Server validates & prompts purchase
+function MonetizationService.PromptProduct(player: Player, productKey: string)
+	local meta = MonetizationConfig.PRODUCTS[productKey]
+	if not meta then
+		return
+	end
+
+	-- Special F2P retention perk: if player has a Free Revive Ticket from Day 1 / Day 7 streak, let them use it!
+	if productKey == "EMERGENCY_REVIVE" then
+		local profile = PlayerDataService.GetProfile(player)
+		if profile.FreeReviveTickets > 0 and grantCallback then
+			local applied = grantCallback(player, productKey)
+			if applied then
+				profile.FreeReviveTickets -= 1
+				Remotes.Get().BannerToast:FireClient(
+					player,
+					"🎟 USED FREE REVIVE TICKET! BACK IN ACTION!",
+					Color3.fromRGB(34, 197, 94)
+				)
+				return
+			end
+		end
+	end
+
+	-- Studio Test Mode: if Creator hasn't pasted published Product IDs yet (productId == 0), grant immediately in Studio!
+	if meta.productId == 0 then
+		if RunService:IsStudio() then
+			if grantCallback then
+				local ok = grantCallback(player, productKey)
+				if ok then
+					Remotes.Get().BannerToast:FireClient(
+						player,
+						"[STUDIO TEST] Granted " .. meta.title .. " (" .. tostring(meta.robuxPrice) .. " R$)",
+						meta.accentColor
+					)
+				end
+			end
+		else
+			Remotes.Get().BannerToast:FireClient(
+				player,
+				"Creator setup required: Set Developer Product ID for " .. meta.key .. " in MonetizationConfig!",
+				Color3.fromRGB(249, 115, 22)
+			)
+		end
+		return
+	end
+
+	MarketplaceService:PromptProductPurchase(player, meta.productId)
+end
+
+function MonetizationService.PromptGamepass(player: Player, gamepassKey: string)
+	local gp = MonetizationConfig.GAMEPASSES[gamepassKey]
+	if not gp then
+		return
+	end
+	if gp.gamepassId == 0 then
+		if RunService:IsStudio() then
+			gamepassCache[player.UserId] = gamepassCache[player.UserId] or {}
+			gamepassCache[player.UserId][gamepassKey] = true
+			Remotes.Get().BannerToast:FireClient(
+				player,
+				"[STUDIO TEST] Unlocked " .. gp.title .. "!",
+				Color3.fromRGB(234, 179, 8)
+			)
+		end
+		return
+	end
+	MarketplaceService:PromptGamePassPurchase(player, gp.gamepassId)
+end
+
+function MonetizationService.Init()
+	Players.PlayerAdded:Connect(function(player)
+		task.spawn(MonetizationService.RefreshPlayerAccess, player)
+	end)
+	Players.PlayerRemoving:Connect(function(player)
+		gamepassCache[player.UserId] = nil
+		policyCache[player.UserId] = nil
+	end)
+	for _, player in ipairs(Players:GetPlayers()) do
+		task.spawn(MonetizationService.RefreshPlayerAccess, player)
+	end
+
+	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, passId, wasPurchased)
+		if wasPurchased then
+			for key, gp in pairs(MonetizationConfig.GAMEPASSES) do
+				if gp.gamepassId == passId then
+					gamepassCache[player.UserId] = gamepassCache[player.UserId] or {}
+					gamepassCache[player.UserId][key] = true
+					Remotes.Get().BannerToast:FireClient(player, "👑 UNLOCKED " .. gp.title .. "!", Color3.fromRGB(234, 179, 8))
+				end
+			end
+		end
+	end)
+
+	-- Authoritative ProcessReceipt handler (idempotent & crash-safe)
+	MarketplaceService.ProcessReceipt = function(receiptInfo)
+		local player = Players:GetPlayerByUserId(receiptInfo.PlayerId)
+		if not player then
+			return Enum.ProductPurchaseDecision.NotProcessedYet
+		end
+
+		if PlayerDataService.HasProcessedReceipt(player, receiptInfo.PurchaseId) then
+			return Enum.ProductPurchaseDecision.PurchaseGranted
+		end
+
+		local meta = MonetizationConfig.FindProductById(receiptInfo.ProductId)
+		if not meta then
+			return Enum.ProductPurchaseDecision.NotProcessedYet
+		end
+
+		local granted = false
+		if grantCallback then
+			local ok, res = pcall(grantCallback, player, meta.key)
+			granted = (ok and res == true)
+		end
+
+		if not granted then
+			-- If match ended mid-purchase, refund player in Volts + Free Revive Ticket so they never lose Robux value!
+			PlayerDataService.AddVolts(player, meta.robuxPrice * 10, false)
+			local profile = PlayerDataService.GetProfile(player)
+			profile.FreeReviveTickets += 1
+			Remotes.Get().BannerToast:FireClient(
+				player,
+				"Match ended mid-purchase — credited +1 Free Revive Ticket & Bonus Volts!",
+				Color3.fromRGB(234, 179, 8)
+			)
+		end
+
+		PlayerDataService.MarkReceiptProcessed(player, receiptInfo.PurchaseId)
+		PlayerDataService.SavePlayer(player)
+		return Enum.ProductPurchaseDecision.PurchaseGranted
+	end
+end
+
+return MonetizationService
+]]></ProtectedString>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="RBX0020">
+        <Properties>
+          <string name="Name">PlayerDataService</string>
+          <ProtectedString name="Source"><![CDATA[--!strict
+-- PlayerDataService.luau
+-- Manages DataStore persistence, leaderstats (Wins, Streak, Volts), and Daily Login Streak rewards
+
+local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local GameConfig = require(Shared:WaitForChild("GameConfig"))
+local Remotes = require(Shared:WaitForChild("Remotes"))
+
+export type PlayerProfile = {
+	Wins: number,
+	WinStreak: number,
+	BestStreak: number,
+	Volts: number,
+	DailyStreak: number,
+	LastLoginDay: number,
+	FreeReviveTickets: number,
+	ProcessedReceipts: { [string]: boolean },
+}
+
+local STORE_NAME = "VoltageCircle_PlayerProfiles_v1"
+local profileStore: DataStore? = nil
+pcall(function()
+	profileStore = DataStoreService:GetDataStore(STORE_NAME)
+end)
+
+local PlayerDataService = {}
+local profiles: { [number]: PlayerProfile } = {}
+
+local function defaultProfile(): PlayerProfile
+	return {
+		Wins = 0,
+		WinStreak = 0,
+		BestStreak = 0,
+		Volts = 150,
+		DailyStreak = 0,
+		LastLoginDay = 0,
+		FreeReviveTickets = 1, -- Give every new player 1 free Revive Ticket so they feel the rush first!
+		ProcessedReceipts = {},
+	}
+end
+
+local function syncLeaderstats(player: Player, profile: PlayerProfile)
+	local ls = player:FindFirstChild("leaderstats")
+	if not ls then
+		ls = Instance.new("Folder")
+		ls.Name = "leaderstats"
+		ls.Parent = player
+
+		local wins = Instance.new("IntValue")
+		wins.Name = "Wins"
+		wins.Parent = ls
+
+		local streak = Instance.new("IntValue")
+		streak.Name = "Streak"
+		streak.Parent = ls
+
+		local volts = Instance.new("IntValue")
+		volts.Name = "Volts"
+		volts.Parent = ls
+	end
+
+	local winsVal = ls:FindFirstChild("Wins") :: IntValue?
+	local streakVal = ls:FindFirstChild("Streak") :: IntValue?
+	local voltsVal = ls:FindFirstChild("Volts") :: IntValue?
+	if winsVal then
+		winsVal.Value = profile.Wins
+	end
+	if streakVal then
+		streakVal.Value = profile.WinStreak
+	end
+	if voltsVal then
+		voltsVal.Value = profile.Volts
+	end
+end
+
+function PlayerDataService.LoadPlayer(player: Player): PlayerProfile
+	local key = "p_" .. tostring(player.UserId)
+	local profile = defaultProfile()
+
+	if profileStore then
+		local ok, saved = pcall(function()
+			return (profileStore :: DataStore):GetAsync(key)
+		end)
+		if ok and type(saved) == "table" then
+			for k, v in pairs(saved) do
+				(profile :: any)[k] = v
+			end
+		end
+	end
+
+	-- Daily Login Streak Reward (huge retention boost for 300+ CCU!)
+	local today = math.floor(os.time() / 86400)
+	if profile.LastLoginDay ~= today then
+		if profile.LastLoginDay == today - 1 then
+			profile.DailyStreak = math.min(7, profile.DailyStreak + 1)
+		else
+			profile.DailyStreak = 1
+		end
+		profile.LastLoginDay = today
+		local reward = GameConfig.DAILY_LOGIN_VOLTS[profile.DailyStreak] or 100
+		profile.Volts += reward
+		if profile.DailyStreak == 7 then
+			profile.FreeReviveTickets += 1
+		end
+
+		task.delay(2.5, function()
+			if player.Parent then
+				Remotes.Get().BannerToast:FireClient(
+					player,
+					string.format("🎁 DAY %d LOGIN STREAK! +%d VOLTS!", profile.DailyStreak, reward),
+					Color3.fromRGB(234, 179, 8)
+				)
+			end
+		end)
+	end
+
+	profiles[player.UserId] = profile
+	syncLeaderstats(player, profile)
+	return profile
+end
+
+function PlayerDataService.GetProfile(player: Player): PlayerProfile
+	local p = profiles[player.UserId]
+	if not p then
+		return PlayerDataService.LoadPlayer(player)
+	end
+	return p
+end
+
+function PlayerDataService.AddVolts(player: Player, amount: number, isVip: boolean?)
+	local profile = PlayerDataService.GetProfile(player)
+	local mult = if isVip then GameConfig.VIP_VOLTS_MULTIPLIER else 1.0
+	profile.Volts += math.floor(amount * mult + 0.5)
+	syncLeaderstats(player, profile)
+end
+
+function PlayerDataService.RecordWin(player: Player, isVip: boolean?)
+	local profile = PlayerDataService.GetProfile(player)
+	profile.Wins += 1
+	profile.WinStreak += 1
+	if profile.WinStreak > profile.BestStreak then
+		profile.BestStreak = profile.WinStreak
+	end
+	PlayerDataService.AddVolts(player, GameConfig.VOLTS_PER_WIN, isVip)
+	syncLeaderstats(player, profile)
+end
+
+function PlayerDataService.ResetStreak(player: Player)
+	local profile = PlayerDataService.GetProfile(player)
+	profile.WinStreak = 0
+	syncLeaderstats(player, profile)
+end
+
+function PlayerDataService.HasProcessedReceipt(player: Player, purchaseId: string): boolean
+	local profile = PlayerDataService.GetProfile(player)
+	return profile.ProcessedReceipts[purchaseId] == true
+end
+
+function PlayerDataService.MarkReceiptProcessed(player: Player, purchaseId: string)
+	local profile = PlayerDataService.GetProfile(player)
+	profile.ProcessedReceipts[purchaseId] = true
+end
+
+function PlayerDataService.SavePlayer(player: Player)
+	local profile = profiles[player.UserId]
+	if not profile or not profileStore then
+		return
+	end
+	local key = "p_" .. tostring(player.UserId)
+	pcall(function()
+		(profileStore :: DataStore):SetAsync(key, profile)
+	end)
+end
+
+function PlayerDataService.Init()
+	Players.PlayerAdded:Connect(function(player)
+		PlayerDataService.LoadPlayer(player)
+	end)
+
+	Players.PlayerRemoving:Connect(function(player)
+		PlayerDataService.SavePlayer(player)
+		profiles[player.UserId] = nil
+	end)
+
+	for _, player in ipairs(Players:GetPlayers()) do
+		task.spawn(PlayerDataService.LoadPlayer, player)
+	end
+
+	game:BindToClose(function()
+		for _, player in ipairs(Players:GetPlayers()) do
+			PlayerDataService.SavePlayer(player)
+		end
+	end)
+end
+
+return PlayerDataService
+]]></ProtectedString>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="RBX0021">
+        <Properties>
+          <string name="Name">TableMatchController</string>
+          <ProtectedString name="Source"><![CDATA[--!strict
+-- TableMatchController.luau
+-- Server-authoritative match state machine for a single Voltage Circle Arena Table.
+-- Includes Hidden Base Cell, Turret Control, Drain Core Extra-Shot, Panic Survival Prompts,
+-- Second-Chance Defib Revive, OP Robux Powers, Tiebreaker Graze, and Coward Surge Check.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local GadgetCatalog = require(Shared:WaitForChild("GadgetCatalog"))
+local GameConfig = require(Shared:WaitForChild("GameConfig"))
+local Remotes = require(Shared:WaitForChild("Remotes"))
+
+local ArenaBuilder = require(script.Parent:WaitForChild("ArenaBuilder"))
+local BotBrain = require(script.Parent:WaitForChild("BotBrain"))
+local MonetizationService = require(script.Parent:WaitForChild("MonetizationService"))
+local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
+
+export type SeatContestant = {
+	id: string,
+	name: string,
+	seatIndex: number,
+	isBot: boolean,
+	player: Player?,
+	botRig: Model?,
+	hearts: number,
+	maxHearts: number,
+	cells: { number },
+	gadgets: { GadgetCatalog.GadgetId },
+	gadgetsUsedThisTurn: number,
+	locked: boolean,
+	overloaded: boolean,
+	eliminated: boolean,
+	clamped: boolean,
+	shield: boolean,
+	reflector: boolean,
+	overcharge2X: boolean,
+	knownPod: string?,
+	xrayActive: boolean,
+	revivedOnce: boolean,
+}
+
+export type TableMatch = {
+	arena: ArenaBuilder.ArenaRig,
+	lobbySpawn: Vector3,
+	active: boolean,
+	round: number,
+	phase: string,
+	contestants: { SeatContestant },
+	pods: { string },
+	currentTurnIdx: number,
+	turretControllerId: string?,
+	turretBonusDmg: number,
+	drainCoreUsed: boolean,
+	cellsRevealed: boolean,
+	overtimeTriggered: boolean,
+	cowardCheckUsed: boolean,
+	pendingAction: {
+		kind: string,
+		actorId: string,
+		resolved: boolean,
+		result: any,
+	}?,
+	pendingSurvival: {
+		playerId: string,
+		kind: "PANIC" | "REVIVE",
+		resolved: boolean,
+		choice: string?,
+	}?,
+	onMatchFinished: ((arenaId: number) -> ())?,
+}
+
+local TableMatchController = {}
+TableMatchController.__index = TableMatchController
+
+local function sumCells(cells: { number }): number
+	local total = 0
+	for _, v in ipairs(cells) do
+		total += v
+	end
+	return total
+end
+
+local function makePodBatch(): { string }
+	local count = math.random(4, 6)
+	local liveCount = math.random(math.max(1, math.floor(count / 3)), count - 1)
+	local batch: { string } = {}
+	for i = 1, count do
+		table.insert(batch, if i <= liveCount then "LIVE" else "DUD")
+	end
+	-- Fisher-Yates shuffle
+	for i = #batch, 2, -1 do
+		local j = math.random(1, i)
+		batch[i], batch[j] = batch[j], batch[i]
+	end
+	return batch
+end
+
+local function drawCell(allowSuper: boolean): (number, boolean)
+	if allowSuper and math.random() < GameConfig.SUPER_CELL_CHANCE then
+		return 0, true -- Super Cell -> auto-snaps hand to 21 GW!
+	end
+	local idx = math.random(1, #GameConfig.CELL_VALUES)
+	return GameConfig.CELL_VALUES[idx], false
+end
+
+function TableMatchController.new(arena: ArenaBuilder.ArenaRig, lobbySpawn: Vector3)
+	local self = setmetatable({
+		arena = arena,
+		lobbySpawn = lobbySpawn,
+		active = false,
+		round = 1,
+		phase = "IDLE",
+		contestants = {},
+		pods = {},
+		currentTurnIdx = 1,
+		turretControllerId = nil,
+		turretBonusDmg = 0,
+		drainCoreUsed = false,
+		cellsRevealed = false,
+		overtimeTriggered = false,
+		cowardCheckUsed = false,
+		pendingAction = nil,
+		pendingSurvival = nil,
+		onMatchFinished = nil,
+	}, TableMatchController)
+	return self
+end
+
+function TableMatchController:GetContestant(id: string): SeatContestant?
+	for _, c in ipairs(self.contestants) do
+		if c.id == id then
+			return c
+		end
+	end
+	return nil
+end
+
+function TableMatchController:GetContestantByPlayer(player: Player): SeatContestant?
+	return self:GetContestant("p_" .. tostring(player.UserId))
+end
+
+function TableMatchController:GetAlive(): { SeatContestant }
+	local out: { SeatContestant } = {}
+	for _, c in ipairs(self.contestants) do
+		if not c.eliminated and c.hearts > 0 then
+			table.insert(out, c)
+		end
+	end
+	return out
+end
+
+function TableMatchController:HasAliveHuman(): boolean
+	for _, c in ipairs(self.contestants) do
+		if not c.isBot and not c.eliminated and c.hearts > 0 and c.player and c.player.Parent then
+			return true
+		end
+	end
+	return false
+end
+
+function TableMatchController:GetPodCounts(): (number, number)
+	local live, dud = 0, 0
+	for _, p in ipairs(self.pods) do
+		if p == "LIVE" then
+			live += 1
+		else
+			dud += 1
+		end
+	end
+	return live, dud
+end
+
+function TableMatchController:BroadcastToast(text: string, color: Color3)
+	local remotes = Remotes.Get()
+	for _, c in ipairs(self.contestants) do
+		if c.player and c.player.Parent then
+			remotes.BannerToast:FireClient(c.player, text, color)
+		end
+	end
+end
+
+function TableMatchController:BroadcastFX(fxPayload: { [string]: any })
+	local remotes = Remotes.Get()
+	for _, c in ipairs(self.contestants) do
+		if c.player and c.player.Parent then
+			remotes.TableFX:FireClient(c.player, fxPayload)
+		end
+	end
+end
+
+function TableMatchController:UpdateArenaBillboards()
+	for _, seatRig in ipairs(self.arena.seats) do
+		local found: SeatContestant? = nil
+		for _, c in ipairs(self.contestants) do
+			if c.seatIndex == seatRig.seatIndex then
+				found = c
+				break
+			end
+		end
+
+		if not found then
+			seatRig.statusLabel.Text = "OPEN SEAT"
+			seatRig.chargeLabel.Text = "--"
+			seatRig.heartsLabel.Text = ""
+			seatRig.shieldDome.Transparency = 1
+			seatRig.ringPart.Color = Color3.fromRGB(30, 41, 59)
+		else
+			local total = sumCells(found.cells)
+			local isTurn = (self.phase == "CHARGE_TURN" and self.contestants[self.currentTurnIdx] == found)
+			local isCtrl = (self.phase == "TURRET_AIM" and self.turretControllerId == found.id)
+			seatRig.statusLabel.Text = found.name
+				.. (if found.eliminated then " [OUT]" elseif isCtrl then " [TURRET]" elseif isTurn then " [TURN]" elseif found.clamped then " [CLAMPED]" else "")
+			if found.eliminated then
+				seatRig.chargeLabel.Text = "OFFLINE"
+			elseif self.cellsRevealed or found.overloaded or total == GameConfig.MAX_CHARGE or #found.cells <= 1 then
+				seatRig.chargeLabel.Text = tostring(total) .. " / 21 GW"
+			else
+				local vis = 0
+				for i = 2, #found.cells do
+					vis += found.cells[i]
+				end
+				seatRig.chargeLabel.Text = "? + " .. tostring(vis) .. " GW"
+			end
+			seatRig.heartsLabel.Text = string.rep("❤️", math.max(0, found.hearts))
+				.. string.rep("🖤", math.max(0, found.maxHearts - found.hearts))
+			seatRig.shieldDome.Transparency = if found.shield and not found.eliminated then 0.55 else 1
+			seatRig.ringPart.Color = if found.eliminated
+				then Color3.fromRGB(127, 29, 29)
+				elseif isCtrl then Color3.fromRGB(250, 204, 21)
+				elseif isTurn then Color3.fromRGB(56, 189, 248)
+				elseif found.reflector then Color3.fromRGB(244, 63, 94)
+				else Color3.fromRGB(34, 197, 94)
+		end
+	end
+end
+
+function TableMatchController:SyncAllClients()
+	self:UpdateArenaBillboards()
+	local remotes = Remotes.Get()
+	local live, dud = self:GetPodCounts()
+
+	for _, viewer in ipairs(self.contestants) do
+		if viewer.player and viewer.player.Parent then
+			local playersSnap = {}
+			for _, c in ipairs(self.contestants) do
+				local fullCharge = sumCells(c.cells)
+				local canSeeAll = self.cellsRevealed or viewer.xrayActive or c.id == viewer.id or c.overloaded or fullCharge == GameConfig.MAX_CHARGE or #c.cells <= 1
+				local visCharge = fullCharge
+				if not canSeeAll then
+					visCharge = 0
+					for i = 2, #c.cells do
+						visCharge += c.cells[i]
+					end
+				end
+
+				table.insert(playersSnap, {
+					id = c.id,
+					name = c.name,
+					seatIndex = c.seatIndex,
+					isBot = c.isBot,
+					hearts = c.hearts,
+					maxHearts = c.maxHearts,
+					charge = visCharge,
+					hiddenBase = not canSeeAll,
+					gadgetCount = #c.gadgets,
+					gadgets = if c.id == viewer.id then c.gadgets else {},
+					locked = c.locked,
+					overloaded = c.overloaded,
+					eliminated = c.eliminated,
+					clamped = c.clamped,
+					shield = c.shield,
+					reflector = c.reflector,
+					overcharge2X = c.overcharge2X,
+					knownPod = if c.id == viewer.id then c.knownPod else nil,
+				})
+			end
+
+			local nextThree: { string } = {}
+			if viewer.xrayActive then
+				for i = 1, math.min(3, #self.pods) do
+					table.insert(nextThree, self.pods[i])
+				end
+			end
+
+			local activeTurnC = self.contestants[self.currentTurnIdx]
+			remotes.StateUpdate:FireClient(viewer.player, {
+				inMatch = self.active,
+				arenaId = self.arena.arenaId,
+				arenaCenter = self.arena.center,
+				round = self.round,
+				phase = self.phase,
+				viewerId = viewer.id,
+				viewerSeatIndex = viewer.seatIndex,
+				activeTurnId = if activeTurnC then activeTurnC.id else nil,
+				turretControllerId = self.turretControllerId,
+				livePods = live,
+				dudPods = dud,
+				canDrainCore = not self.drainCoreUsed,
+				turretBonusDmg = self.turretBonusDmg,
+				hasOddsTracker = MonetizationService.HasGamepass(viewer.player, "POD_ODDS_TRACKER"),
+				xrayPods = nextThree,
+				overtime = self.overtimeTriggered,
+				players = playersSnap,
+			})
+		end
+	end
+end
+
+function TableMatchController:SeatPlayer(player: Player, seatRig: ArenaBuilder.SeatRig)
+	local char = player.Character
+	if not char then
+		return
+	end
+	local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if hrp and hum then
+		hrp.CFrame = seatRig.seat.CFrame * CFrame.new(0, 2.6, 0)
+		seatRig.seat.Disabled = false
+		task.defer(function()
+			if hum and hum.Parent then
+				seatRig.seat:Sit(hum)
+			end
+		end)
+	end
+end
+
+function TableMatchController:ReturnPlayersToLobby()
+	local remotes = Remotes.Get()
+	for _, c in ipairs(self.contestants) do
+		if c.botRig then
+			c.botRig:Destroy()
+			c.botRig = nil
+		end
+		if c.player and c.player.Parent then
+			remotes.StateUpdate:FireClient(c.player, { inMatch = false, phase = "LOBBY" })
+			local char = c.player.Character
+			if char then
+				local hum = char:FindFirstChildOfClass("Humanoid")
+				if hum then
+					hum.Sit = false
+				end
+				local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+				if hrp then
+					hrp.CFrame = CFrame.new(self.lobbySpawn + Vector3.new(math.random(-6, 6), 2, math.random(-6, 6)))
+				end
+			end
+		end
+	end
+	for _, s in ipairs(self.arena.seats) do
+		s.seat.Disabled = true
+	end
+end
+
+function TableMatchController:AimTurretAtSeat(seatIndex: number)
+	local targetRig = self.arena.seats[seatIndex]
+	if not targetRig then
+		return
+	end
+	local pivotPos = self.arena.turretPivot.Position
+	local look = CFrame.lookAt(pivotPos, Vector3.new(targetRig.worldPos.X, pivotPos.Y, targetRig.worldPos.Z))
+	self.arena.turretPivot.CFrame = look
+	self.arena.turretBarrel.CFrame = look * CFrame.new(0, 0.3, -2.4)
+	self.arena.laserBeam.Attachment1 = targetRig.targetAttach
+	self.arena.laserBeam.Enabled = true
+end
+
+function TableMatchController:EnsurePodsLoaded()
+	if #self.pods == 0 then
+		self.pods = makePodBatch()
+		for _, c in ipairs(self.contestants) do
+			c.knownPod = nil
+		end
+		local live, dud = self:GetPodCounts()
+		self:BroadcastToast(string.format("🔋 CORE RELOADED: %d LIVE · %d DUD PODS!", live, dud), Color3.fromRGB(56, 189, 248))
+	end
+end
+
+-- Impulse Survival Window ("Stuck / About to Die" Robux Prompt)
+function TableMatchController:RunSurvivalPrompt(target: SeatContestant, kind: "PANIC" | "REVIVE", canReflect: boolean): boolean
+	if target.isBot or not target.player or not target.player.Parent then
+		return false
+	end
+
+	local duration = if kind == "REVIVE" then GameConfig.REVIVE_WINDOW_SEC else GameConfig.PANIC_PROMPT_SEC
+	self.pendingSurvival = {
+		playerId = target.id,
+		kind = kind,
+		resolved = false,
+		choice = nil,
+	}
+
+	local profile = PlayerDataService.GetProfile(target.player)
+	Remotes.Get().SurvivalPrompt:FireClient(target.player, {
+		kind = kind,
+		durationSec = duration,
+		canReflect = canReflect,
+		freeReviveTickets = profile.FreeReviveTickets,
+	})
+
+	local deadline = os.clock() + duration
+	while self.active and self.pendingSurvival and not self.pendingSurvival.resolved and os.clock() < deadline do
+		task.wait(0.1)
+	end
+
+	local bought = false
+	if self.pendingSurvival and self.pendingSurvival.choice == "SAVED" then
+		bought = true
+	end
+	self.pendingSurvival = nil
+	if target.player and target.player.Parent then
+		Remotes.Get().SurvivalPrompt:FireClient(target.player, { kind = "CLOSE" })
+	end
+	return bought
+end
+
+-- Called by MonetizationService when a Robux Developer Product (or Studio Test) succeeds!
+function TableMatchController:ApplyMonetizationPower(player: Player, productKey: string): boolean
+	if not self.active then
+		return false
+	end
+	local actor = self:GetContestantByPlayer(player)
+	if not actor then
+		return false
+	end
+
+	if productKey == "EMERGENCY_REVIVE" then
+		if actor.hearts > 0 and not actor.eliminated then
+			return false
+		end
+		actor.eliminated = false
+		actor.hearts = math.min(actor.maxHearts, 2)
+		actor.shield = true
+		actor.revivedOnce = true
+		if self.pendingSurvival and self.pendingSurvival.playerId == actor.id and self.pendingSurvival.kind == "REVIVE" then
+			self.pendingSurvival.choice = "SAVED"
+			self.pendingSurvival.resolved = true
+		end
+		self:BroadcastToast("⚡ " .. actor.name .. " USED DEFIB REVIVE (+2 HEARTS + SHIELD)!", Color3.fromRGB(34, 197, 94))
+		self:BroadcastFX({ kind = "REVIVE", seatIndex = actor.seatIndex })
+		self:SyncAllClients()
+		return true
+	elseif productKey == "PANIC_TITAN_SHIELD" then
+		actor.shield = true
+		if self.pendingSurvival and self.pendingSurvival.playerId == actor.id and self.pendingSurvival.kind == "PANIC" then
+			self.pendingSurvival.choice = "SAVED"
+			self.pendingSurvival.resolved = true
+		end
+		self:BroadcastToast("🛡 " .. actor.name .. " DEPLOYED INSTANT TITAN SHIELD!", Color3.fromRGB(56, 189, 248))
+		self:SyncAllClients()
+		return true
+	elseif productKey == "PANIC_UNO_REFLECT" then
+		actor.reflector = true
+		if self.pendingSurvival and self.pendingSurvival.playerId == actor.id and self.pendingSurvival.kind == "PANIC" then
+			self.pendingSurvival.choice = "SAVED"
+			self.pendingSurvival.resolved = true
+		end
+		self:BroadcastToast("🧲 " .. actor.name .. " ARMED INSTANT UNO REFLECTOR!", Color3.fromRGB(244, 63, 94))
+		self:SyncAllClients()
+		return true
+	elseif productKey == "OP_PERFECT_21" then
+		if actor.eliminated then
+			return false
+		end
+		actor.cells = { 10, 11 }
+		actor.locked = true
+		actor.overloaded = false
+		actor.overcharge2X = true
+		if self.pendingAction and self.pendingAction.actorId == actor.id and self.pendingAction.kind == "CHARGE_TURN" then
+			self.pendingAction.result = { action = "LOCK" }
+			self.pendingAction.resolved = true
+		end
+		self:BroadcastToast("👑 " .. actor.name .. " ACTIVATED PERFECT 21 OVERDRIVE (+2X ZAP)!", Color3.fromRGB(234, 179, 8))
+		self:SyncAllClients()
+		return true
+	elseif productKey == "OP_XRAY_VISION" then
+		if actor.eliminated then
+			return false
+		end
+		actor.xrayActive = true
+		self:BroadcastToast("👁️ " .. actor.name .. " ACTIVATED FULL X-RAY VISION!", Color3.fromRGB(56, 189, 248))
+		self:SyncAllClients()
+		return true
+	elseif productKey == "OP_EMP_NUKE" then
+		if actor.eliminated then
+			return false
+		end
+		self:BroadcastToast("💥 " .. actor.name .. " LAUNCHED ORBITAL EMP TABLE NUKE (-1 HEART ALL RIVALS)!", Color3.fromRGB(239, 68, 68))
+		self:BroadcastFX({ kind = "EMP_NUKE", shooterSeat = actor.seatIndex })
+		for _, rival in ipairs(self:GetAlive()) do
+			if rival.id ~= actor.id then
+				if rival.shield then
+					rival.shield = false
+				else
+					rival.hearts = math.max(0, rival.hearts - 1)
+					if rival.hearts <= 0 then
+						rival.eliminated = true
+						if rival.player then
+							PlayerDataService.AddVolts(player, GameConfig.VOLTS_PER_ELIMINATION, MonetizationService.HasGamepass(player, "VIP_HIGH_VOLTAGE"))
+						end
+					end
+				end
+			end
+		end
+		self:SyncAllClients()
+		return true
+	end
+
+	return false
+end
+
+function TableMatchController:HandleClientAction(player: Player, payload: { [string]: any })
+	local actor = self:GetContestantByPlayer(player)
+	if not actor or not self.active then
+		return
+	end
+
+	local actionType = payload.type
+	if actionType == "SKIP_PROMPT" then
+		if self.pendingSurvival and self.pendingSurvival.playerId == actor.id then
+			self.pendingSurvival.choice = "SKIP"
+			self.pendingSurvival.resolved = true
+		end
+		return
+	end
+
+	if actionType == "QUICK_TAUNT" and type(payload.text) == "string" then
+		local txt = string.sub(payload.text, 1, 48)
+		self:BroadcastFX({ kind = "SPEECH", seatIndex = actor.seatIndex, name = actor.name, text = txt })
+		return
+	end
+
+	if actionType == "BUY_OP_POWER" and type(payload.productKey) == "string" then
+		MonetizationService.PromptProduct(player, payload.productKey)
+		return
+	end
+
+	if not self.pendingAction or self.pendingAction.actorId ~= actor.id or self.pendingAction.resolved then
+		return
+	end
+
+	if self.pendingAction.kind == "CHARGE_TURN" then
+		if actionType == "CHARGE" or actionType == "LOCK" or actionType == "USE_GADGET" then
+			self.pendingAction.result = payload
+			self.pendingAction.resolved = true
+		end
+	elseif self.pendingAction.kind == "TURRET_AIM" then
+		if actionType == "FIRE_TARGET" or actionType == "DRAIN_CORE" or actionType == "USE_GADGET" then
+			self.pendingAction.result = payload
+			self.pendingAction.resolved = true
+		end
+	end
+end
+
+function TableMatchController:UseGadget(actor: SeatContestant, gadgetIndex: number, targetId: string?): boolean
+	if actor.gadgetsUsedThisTurn >= GameConfig.MAX_GADGETS_PER_TURN then
+		return false
+	end
+	local gId = actor.gadgets[gadgetIndex]
+	if not gId then
+		return false
+	end
+	local meta = GadgetCatalog.ITEMS[gId]
+	if not meta then
+		return false
+	end
+	if self.phase ~= "CHARGE_TURN" and meta.chargePhaseOnly then
+		return false
+	end
+	if gId == "ENERGY_SHIELD" and actor.shield then
+		return false
+	end
+	if gId == "OVERCHARGE_2X" and actor.overcharge2X then
+		return false
+	end
+	if gId == "UNO_REFLECTOR" and actor.reflector then
+		return false
+	end
+
+	local target: SeatContestant? = nil
+	if meta.requiresTarget then
+		if targetId then
+			target = self:GetContestant(targetId)
+		end
+		if not target then
+			for _, candidate in ipairs(self:GetAlive()) do
+				if candidate.id ~= actor.id then
+					if gId == "SHOCK_CLAMPS" and not candidate.clamped and not candidate.overloaded then
+						target = candidate
+						break
+					elseif gId == "STEAL_CLAW" and #candidate.gadgets > 0 then
+						target = candidate
+						break
+					end
+				end
+			end
+		end
+		if not target or target.eliminated then
+			return false
+		end
+		if gId == "SHOCK_CLAMPS" and (target.clamped or target.overloaded) then
+			return false
+		end
+		if gId == "STEAL_CLAW" and #target.gadgets == 0 then
+			return false
+		end
+	end
+
+	table.remove(actor.gadgets, gadgetIndex)
+	actor.gadgetsUsedThisTurn += 1
+
+	if gId == "SCANNER" then
+		self:EnsurePodsLoaded()
+		actor.knownPod = self.pods[1]
+		if actor.player then
+			Remotes.Get().BannerToast:FireClient(actor.player, "🔍 SCANNER: NEXT POD IS " .. self.pods[1] .. "!", Color3.fromRGB(56, 189, 248))
+		end
+	elseif gId == "POLARITY_FLIP" then
+		self:EnsurePodsLoaded()
+		self.pods[1] = if self.pods[1] == "LIVE" then "DUD" else "LIVE"
+		for _, c in ipairs(self.contestants) do
+			c.knownPod = if c.id == actor.id and c.knownPod then self.pods[1] else nil
+		end
+		self:BroadcastToast("🔄 " .. actor.name .. " INVERTED THE PLASMA POD!", Color3.fromRGB(168, 85, 247))
+	elseif gId == "OVERCHARGE_2X" then
+		actor.overcharge2X = true
+		self:BroadcastToast("⚡ " .. actor.name .. " ARMED 2X VOLTAGE COIL!", Color3.fromRGB(249, 115, 22))
+	elseif gId == "EJECT_POD" then
+		self:EnsurePodsLoaded()
+		local ejected = table.remove(self.pods, 1) :: string
+		for _, c in ipairs(self.contestants) do
+			c.knownPod = nil
+		end
+		self:BroadcastToast("💨 " .. actor.name .. " EJECTED A " .. ejected .. " POD!", Color3.fromRGB(234, 179, 8))
+		self:EnsurePodsLoaded()
+	elseif gId == "SHOCK_CLAMPS" and target then
+		target.clamped = true
+		self:BroadcastToast("⛓ " .. actor.name .. " CLAMPED " .. target.name .. "!", Color3.fromRGB(148, 163, 184))
+	elseif gId == "ENERGY_SHIELD" then
+		actor.shield = true
+		self:BroadcastToast("🛡 " .. actor.name .. " DEPLOYED ENERGY SHIELD!", Color3.fromRGB(34, 197, 94))
+	elseif gId == "UNO_REFLECTOR" then
+		actor.reflector = true
+		self:BroadcastToast("🧲 " .. actor.name .. " ARMED UNO REFLECTOR!", Color3.fromRGB(244, 63, 94))
+	elseif gId == "STEAL_CLAW" and target and #target.gadgets > 0 then
+		local stolenIdx = math.random(1, #target.gadgets)
+		local stolen = table.remove(target.gadgets, stolenIdx) :: GadgetCatalog.GadgetId
+		local maxG = if actor.player and MonetizationService.HasGamepass(actor.player, "EXTRA_GADGET_SLOT")
+			then GameConfig.EXTRA_SLOT_MAX_GADGETS
+			else GameConfig.MAX_GADGETS
+		if #actor.gadgets < maxG then
+			table.insert(actor.gadgets, stolen)
+		end
+		self:BroadcastToast("🦾 " .. actor.name .. " STOLE " .. GadgetCatalog.ITEMS[stolen].name .. " from " .. target.name .. "!", Color3.fromRGB(16, 185, 129))
+	end
+
+	self:SyncAllClients()
+	return true
+end
+
+function TableMatchController:FireTurret(shooter: SeatContestant, target: SeatContestant, isDrainCore: boolean): string
+	self:EnsurePodsLoaded()
+
+	-- Check Uno Reflector before firing!
+	local finalTarget = target
+	if not isDrainCore and target.id ~= shooter.id and target.reflector then
+		target.reflector = false
+		finalTarget = shooter
+		self:BroadcastToast("🧲 UNO REFLECTOR! " .. target.name .. " bounced the beam back at " .. shooter.name .. "!", Color3.fromRGB(244, 63, 94))
+	end
+
+	self:AimTurretAtSeat(finalTarget.seatIndex)
+	self:BroadcastFX({ kind = "AIM", seatIndex = finalTarget.seatIndex })
+	if finalTarget.isBot then
+		BotBrain.Speak(finalTarget.botRig, "cower")
+	end
+
+	-- Panic Survival Robux Prompt: if human is unshielded & at 1 Heart (or Overloaded), give 5s impulse shield/reflect chance!
+	if not finalTarget.isBot and not finalTarget.shield and (finalTarget.hearts <= 1 or finalTarget.overloaded) then
+		local canReflect = (finalTarget.id ~= shooter.id and not isDrainCore)
+		self:RunSurvivalPrompt(finalTarget, "PANIC", canReflect)
+		-- Re-check Uno Reflector if they just bought PANIC_UNO_REFLECT!
+		if canReflect and finalTarget.reflector then
+			finalTarget.reflector = false
+			finalTarget = shooter
+			self:AimTurretAtSeat(finalTarget.seatIndex)
+			self:BroadcastToast("🧲 INSTANT REFLECT! Beam spins back at " .. shooter.name .. "!", Color3.fromRGB(244, 63, 94))
+		end
+	else
+		task.wait(1.0)
+	end
+
+	local pod = table.remove(self.pods, 1) :: string
+	for _, c in ipairs(self.contestants) do
+		c.knownPod = nil
+	end
+	local dmg = 1 + (if shooter.overcharge2X then 1 else 0) + self.turretBonusDmg
+	shooter.overcharge2X = false
+
+	if pod == "LIVE" then
+		self.turretBonusDmg = 0
+		if finalTarget.shield then
+			finalTarget.shield = false
+			self:BroadcastFX({ kind = "SHIELD_BLOCK", seatIndex = finalTarget.seatIndex })
+			self:BroadcastToast("🛡 SHIELD BLOCKED THE LIVE SURGE on " .. finalTarget.name .. "!", Color3.fromRGB(34, 197, 94))
+		else
+			finalTarget.hearts = math.max(0, finalTarget.hearts - dmg)
+			self:BroadcastFX({ kind = "LIVE_ZAP", seatIndex = finalTarget.seatIndex, damage = dmg })
+			self:BroadcastToast(string.format("⚡ LIVE SURGE! %s -%d HEART!", finalTarget.name, dmg), Color3.fromRGB(239, 68, 68))
+
+			if finalTarget.hearts <= 0 then
+				-- Second-Chance Defib Revive Window for Human Players!
+				local revived = false
+				if not finalTarget.isBot and not finalTarget.revivedOnce then
+					revived = self:RunSurvivalPrompt(finalTarget, "REVIVE", false)
+				end
+				if not revived and finalTarget.hearts <= 0 then
+					finalTarget.eliminated = true
+					self:BroadcastToast("💀 " .. finalTarget.name .. " WAS ELIMINATED!", Color3.fromRGB(239, 68, 68))
+					if shooter.player and shooter.id ~= finalTarget.id then
+						PlayerDataService.AddVolts(
+							shooter.player,
+							GameConfig.VOLTS_PER_ELIMINATION,
+							MonetizationService.HasGamepass(shooter.player, "VIP_HIGH_VOLTAGE")
+						)
+					end
+				end
+			end
+		end
+	else
+		if not isDrainCore then
+			self.turretBonusDmg = 0
+		end
+		self:BroadcastFX({ kind = "DUD_CLICK", seatIndex = finalTarget.seatIndex })
+		self:BroadcastToast("💨 DUD POD! " .. finalTarget.name .. " stays charged!", Color3.fromRGB(56, 189, 248))
+		if finalTarget.isBot then
+			BotBrain.Speak(finalTarget.botRig, "celebrate")
+		end
+	end
+
+	self.arena.laserBeam.Enabled = false
+	self:EnsurePodsLoaded()
+	self:SyncAllClients()
+	task.wait(1.1)
+	return pod
+end
+
+function TableMatchController:WaitForTurnInput(actor: SeatContestant, kind: string, timeoutSec: number): { [string]: any }
+	self.pendingAction = {
+		kind = kind,
+		actorId = actor.id,
+		resolved = false,
+		result = nil,
+	}
+	self:SyncAllClients()
+
+	local deadline = os.clock() + timeoutSec
+	while self.active and self.pendingAction and not self.pendingAction.resolved and os.clock() < deadline do
+		if actor.player and not actor.player.Parent then
+			break
+		end
+		task.wait(0.1)
+	end
+
+	local res = if self.pendingAction and self.pendingAction.result then self.pendingAction.result else nil
+	self.pendingAction = nil
+	if res then
+		return res
+	end
+	return if kind == "CHARGE_TURN" then { type = "LOCK" } else { type = "FIRE_TARGET" }
+end
+
+function TableMatchController:RunRound()
+	self.phase = "POD_LOAD"
+	self.cellsRevealed = false
+	self.turretControllerId = nil
+	self.turretBonusDmg = 0
+	self.drainCoreUsed = false
+	self.cowardCheckUsed = false
+	self.pods = makePodBatch()
+
+	for _, c in ipairs(self.contestants) do
+		c.cells = {}
+		c.locked = false
+		c.overloaded = false
+		c.clamped = false
+		c.overcharge2X = false
+		c.knownPod = nil
+		c.xrayActive = false
+		c.gadgetsUsedThisTurn = 0
+		if not c.eliminated then
+			local maxG = if c.player and MonetizationService.HasGamepass(c.player, "EXTRA_GADGET_SLOT")
+				then GameConfig.EXTRA_SLOT_MAX_GADGETS
+				else GameConfig.MAX_GADGETS
+			for _ = 1, 2 do
+				if #c.gadgets < maxG then
+					table.insert(c.gadgets, GadgetCatalog.PickRandom())
+				end
+			end
+			-- Deal 2 starter Energy Cells (cells[1] is hidden Base Cell!)
+			local c1 = drawCell(false)
+			local c2 = drawCell(false)
+			table.insert(c.cells, c1)
+			table.insert(c.cells, c2)
+			if sumCells(c.cells) == GameConfig.MAX_CHARGE then
+				c.locked = true
+			end
+		end
+	end
+
+	local live, dud = self:GetPodCounts()
+	self:BroadcastToast(string.format("⚡ ROUND %d — %d LIVE · %d DUD PLASMA PODS LOADED!", self.round, live, dud), Color3.fromRGB(234, 179, 8))
+	self:SyncAllClients()
+	task.wait(1.6)
+
+	-- CHARGE PHASE: Each alive contestant takes turns Charging or Locking In
+	self.phase = "CHARGE_TURN"
+	for idx, c in ipairs(self.contestants) do
+		if not self.active or #self:GetAlive() <= 1 or not self:HasAliveHuman() then
+			return
+		end
+		if c.eliminated or c.locked or c.overloaded then
+			continue
+		end
+
+		self.currentTurnIdx = idx
+		c.gadgetsUsedThisTurn = 0
+
+		if c.clamped then
+			c.locked = true
+			self:BroadcastToast("⛓ " .. c.name .. " is SHOCK-CLAMPED (turn skipped)!", Color3.fromRGB(249, 115, 22))
+			self:SyncAllClients()
+			task.wait(0.9)
+			continue
+		end
+
+		while self.active and not c.eliminated and not c.locked and not c.overloaded do
+			if #self:GetAlive() <= 1 or not self:HasAliveHuman() then
+				return
+			end
+			local action: { [string]: any }
+			if c.isBot then
+				task.wait(0.95)
+				local liveN, dudN = self:GetPodCounts()
+				local liveP = if (liveN + dudN) > 0 then liveN / (liveN + dudN) else 0.5
+				local canSteal, canClamp = false, false
+				for _, foe in ipairs(self:GetAlive()) do
+					if foe.id ~= c.id then
+						if #foe.gadgets > 0 then
+							canSteal = true
+						end
+						if not foe.clamped and not foe.overloaded then
+							canClamp = true
+						end
+					end
+				end
+				local move, gIdx = BotBrain.DecideChargeMove(
+					sumCells(c.cells),
+					c.hearts,
+					c.shield,
+					c.reflector,
+					c.knownPod,
+					liveP,
+					c.gadgets,
+					#self:GetAlive(),
+					canSteal,
+					canClamp
+				)
+				if move == "GADGET" and gIdx then
+					action = { type = "USE_GADGET", gadgetIndex = gIdx }
+				elseif move == "CHARGE" then
+					BotBrain.Speak(c.botRig, "charge")
+					action = { type = "CHARGE" }
+				else
+					BotBrain.Speak(c.botRig, "lock")
+					action = { type = "LOCK" }
+				end
+			else
+				action = self:WaitForTurnInput(c, "CHARGE_TURN", GameConfig.TURN_TIME_SEC)
+			end
+
+			if action.type == "USE_GADGET" and type(action.gadgetIndex) == "number" then
+				self:UseGadget(c, action.gadgetIndex, action.targetId)
+			elseif action.type == "CHARGE" then
+				local val, isSuper = drawCell(true)
+				if isSuper then
+					local need = math.max(1, GameConfig.MAX_CHARGE - sumCells(c.cells))
+					table.insert(c.cells, need)
+					c.locked = true
+					self:BroadcastToast("🌟 SUPER CELL! " .. c.name .. " HIT EXACT 21 GW!", Color3.fromRGB(234, 179, 8))
+				else
+					table.insert(c.cells, val)
+					local total = sumCells(c.cells)
+					if total == GameConfig.MAX_CHARGE then
+						c.locked = true
+						self:BroadcastToast("⚡ PERFECT 21 GW! " .. c.name .. " locks in!", Color3.fromRGB(34, 197, 94))
+					elseif total > GameConfig.MAX_CHARGE then
+						c.overloaded = true
+						self.phase = "OVERLOAD_ZAP"
+						self:BroadcastToast(string.format("💥 OVERLOAD (%d GW)! Turret locks on %s!", total, c.name), Color3.fromRGB(239, 68, 68))
+						self:SyncAllClients()
+						self:FireTurret(c, c, true)
+						self.phase = "CHARGE_TURN"
+					end
+				end
+				self:SyncAllClients()
+			else
+				c.locked = true
+				self:SyncAllClients()
+			end
+		end
+	end
+
+	-- SHOWDOWN: Reveal all hidden Base Cells & Crown Turret Controller!
+	self.cellsRevealed = true
+	self:SyncAllClients()
+	if #self:GetAlive() <= 1 or not self:HasAliveHuman() then
+		return
+	end
+
+	local eligible: { SeatContestant } = {}
+	for _, c in ipairs(self:GetAlive()) do
+		if c.locked and not c.overloaded and not c.clamped then
+			table.insert(eligible, c)
+		end
+	end
+	if #eligible == 0 then
+		self:BroadcastToast("Everyone overloaded! Turret resetting...", Color3.fromRGB(249, 115, 22))
+		task.wait(1.4)
+		return
+	end
+
+	table.sort(eligible, function(a, b)
+		return sumCells(a.cells) > sumCells(b.cells)
+	end)
+	local best = sumCells(eligible[1].cells)
+	local tied: { SeatContestant } = {}
+	for _, c in ipairs(eligible) do
+		if sumCells(c.cells) == best then
+			table.insert(tied, c)
+		end
+	end
+
+	local winner = tied[math.random(1, #tied)]
+	if #tied > 1 then
+		-- Extra Combat: Tiebreaker voltage spark on losing tied contenders if next pod is LIVE
+		self:BroadcastToast(string.format("⚔ TIE AT %d GW! %s claims Turret Control!", best, winner.name), Color3.fromRGB(234, 179, 8))
+		if self.pods[1] == "LIVE" then
+			for _, other in ipairs(tied) do
+				if other.id ~= winner.id and not other.shield then
+					other.hearts = math.max(0, other.hearts - 1)
+					if other.hearts <= 0 then
+						other.eliminated = true
+					end
+				end
+			end
+		end
+	else
+		self:BroadcastToast(string.format("🎯 %s WINS (%d GW) — TURRET CONTROL!", winner.name, best), Color3.fromRGB(34, 197, 94))
+	end
+
+	self.phase = "TURRET_AIM"
+	self.turretControllerId = winner.id
+	winner.gadgetsUsedThisTurn = 0
+	self:SyncAllClients()
+	task.wait(0.8)
+
+	-- Turret Controller Firing Loop (supports Drain Core Extra-Shot Gamble!)
+	while self.active and not winner.eliminated and #self:GetAlive() > 1 and self:HasAliveHuman() do
+		local action: { [string]: any }
+		if winner.isBot then
+			task.wait(1.0)
+			local liveN, dudN = self:GetPodCounts()
+			local dudP = if (liveN + dudN) > 0 then dudN / (liveN + dudN) else 0.5
+			local move, gIdx = BotBrain.DecideTurretMove(winner.knownPod, dudP, not self.drainCoreUsed, winner.overcharge2X, winner.gadgets)
+			if move == "GADGET" and gIdx then
+				action = { type = "USE_GADGET", gadgetIndex = gIdx }
+			elseif move == "DRAIN_CORE" then
+				BotBrain.Speak(winner.botRig, "taunt")
+				action = { type = "DRAIN_CORE" }
+			else
+				BotBrain.Speak(winner.botRig, "taunt")
+				local foes: { SeatContestant } = {}
+				for _, f in ipairs(self:GetAlive()) do
+					if f.id ~= winner.id then
+						table.insert(foes, f)
+					end
+				end
+				table.sort(foes, function(a, b)
+					local sa = (if a.reflector then -10 else 0) + (if a.shield then -3 else 0) + (5 - a.hearts) * 2
+					local sb = (if b.reflector then -10 else 0) + (if b.shield then -3 else 0) + (5 - b.hearts) * 2
+					return sa > sb
+				end)
+				action = { type = "FIRE_TARGET", targetId = foes[1].id }
+			end
+		else
+			action = self:WaitForTurnInput(winner, "TURRET_AIM", GameConfig.TURRET_AIM_TIME_SEC)
+		end
+
+		if action.type == "USE_GADGET" and type(action.gadgetIndex) == "number" then
+			self:UseGadget(winner, action.gadgetIndex, action.targetId)
+		elseif action.type == "DRAIN_CORE" and not self.drainCoreUsed then
+			self.drainCoreUsed = true
+			self:BroadcastToast("🔋 " .. winner.name .. " DRAINS THE CORE COIL FOR AN EXTRA SHOT!", Color3.fromRGB(234, 179, 8))
+			local pod = self:FireTurret(winner, winner, true)
+			if pod == "DUD" and not winner.eliminated then
+				self.turretBonusDmg += 1
+				self:BroadcastToast("🔥 DUD DRAIN! " .. winner.name .. " EARNED AN EXTRA SHOT (+1 DMG)!", Color3.fromRGB(34, 197, 94))
+			else
+				break
+			end
+		else
+			local tgt: SeatContestant? = if type(action.targetId) == "string" then self:GetContestant(action.targetId) else nil
+			if not tgt or tgt.eliminated or tgt.id == winner.id then
+				for _, f in ipairs(self:GetAlive()) do
+					if f.id ~= winner.id then
+						tgt = f
+						break
+					end
+				end
+			end
+			if tgt then
+				self:FireTurret(winner, tgt, false)
+
+				-- Extra Combat: Coward's Low-Power Surge Check if 3+ survivors remain!
+				if not self.cowardCheckUsed and #self:GetAlive() >= 3 then
+					local lowest: SeatContestant? = nil
+					for _, p in ipairs(self:GetAlive()) do
+						if p.id ~= winner.id and p.id ~= tgt.id and p.locked and not p.overloaded and sumCells(p.cells) < GameConfig.COWARD_CHARGE_THRESHOLD then
+							if not lowest or sumCells(p.cells) < sumCells(lowest.cells) then
+								lowest = p
+							end
+						end
+					end
+					if lowest then
+						self.cowardCheckUsed = true
+						self:BroadcastToast("⚠ LOW-POWER SURGE CHECK! " .. lowest.name .. " hid under 16 GW!", Color3.fromRGB(239, 68, 68))
+						self:FireTurret(lowest, lowest, true)
+					end
+				end
+			end
+			break
+		end
+	end
+end
+
+function TableMatchController:StartMatch(humans: { Player }, totalSeats: number)
+	if self.active then
+		return
+	end
+	self.active = true
+	self.round = 1
+	self.overtimeTriggered = false
+	self.contestants = {}
+
+	local seatCount = math.clamp(totalSeats, GameConfig.MIN_PLAYERS_PER_TABLE, GameConfig.MAX_PLAYERS_PER_TABLE)
+	for i = 1, #humans do
+		local p = humans[i]
+		local isVip = MonetizationService.HasGamepass(p, "VIP_HIGH_VOLTAGE")
+		local hasStarterShield = MonetizationService.HasGamepass(p, "EXTRA_GADGET_SLOT")
+		local maxH = GameConfig.STARTING_HEARTS + (if isVip then GameConfig.VIP_BONUS_HEARTS else 0)
+		local entry: SeatContestant = {
+			id = "p_" .. tostring(p.UserId),
+			name = p.DisplayName,
+			seatIndex = i,
+			isBot = false,
+			player = p,
+			botRig = nil,
+			hearts = maxH,
+			maxHearts = maxH,
+			cells = {},
+			gadgets = {},
+			gadgetsUsedThisTurn = 0,
+			locked = false,
+			overloaded = false,
+			eliminated = false,
+			clamped = false,
+			shield = hasStarterShield,
+			reflector = false,
+			overcharge2X = false,
+			knownPod = nil,
+			xrayActive = false,
+			revivedOnce = false,
+		}
+		table.insert(self.contestants, entry)
+		self:SeatPlayer(p, self.arena.seats[i])
+	end
+
+	-- Auto-backfill remaining seats with smart R15 AI Bots so matches ALWAYS launch fast!
+	local botCounter = 1
+	for seatIdx = #humans + 1, seatCount do
+		local bName = BotBrain.PickName(botCounter)
+		local rig = BotBrain.SpawnBotRig(bName, self.arena.seats[seatIdx].seat, botCounter)
+		table.insert(self.contestants, {
+			id = "bot_" .. tostring(seatIdx),
+			name = bName .. " [BOT]",
+			seatIndex = seatIdx,
+			isBot = true,
+			player = nil,
+			botRig = rig,
+			hearts = GameConfig.STARTING_HEARTS,
+			maxHearts = GameConfig.STARTING_HEARTS,
+			cells = {},
+			gadgets = {},
+			gadgetsUsedThisTurn = 0,
+			locked = false,
+			overloaded = false,
+			eliminated = false,
+			clamped = false,
+			shield = false,
+			reflector = false,
+			overcharge2X = false,
+			knownPod = nil,
+			xrayActive = false,
+			revivedOnce = false,
+		})
+		botCounter += 1
+	end
+
+	task.spawn(function()
+		while self.active and #self:GetAlive() > 1 and self:HasAliveHuman() do
+			self:RunRound()
+			-- Reward surviving humans with free Volts every round
+			for _, c in ipairs(self:GetAlive()) do
+				if c.player and c.player.Parent then
+					PlayerDataService.AddVolts(
+						c.player,
+						GameConfig.VOLTS_PER_ROUND_SURVIVED,
+						MonetizationService.HasGamepass(c.player, "VIP_HIGH_VOLTAGE")
+					)
+				end
+			end
+			self.round += 1
+			task.wait(GameConfig.ROUND_INTERMISSION_SEC)
+		end
+
+		local alive = self:GetAlive()
+		if #alive == 1 and alive[1].player then
+			local champ = alive[1]
+			PlayerDataService.RecordWin(champ.player :: Player, MonetizationService.HasGamepass(champ.player :: Player, "VIP_HIGH_VOLTAGE"))
+			self:BroadcastToast("🏆 " .. champ.name .. " WON THE VOLTAGE CIRCLE! (+120 VOLTS)", Color3.fromRGB(234, 179, 8))
+		else
+			self:BroadcastToast("⚡ MATCH COMPLETE — RETURNING TO LOBBY!", Color3.fromRGB(56, 189, 248))
+		end
+
+		for _, c in ipairs(self.contestants) do
+			if c.player and c.player.Parent and (#alive ~= 1 or alive[1].id ~= c.id) then
+				PlayerDataService.ResetStreak(c.player)
+			end
+		end
+
+		task.wait(3.2)
+		self.active = false
+		self.phase = "IDLE"
+		self:ReturnPlayersToLobby()
+		if self.onMatchFinished then
+			self.onMatchFinished(self.arena.arenaId)
+		end
+	end)
+end
+
+return TableMatchController
+]]></ProtectedString>
+        </Properties>
+      </Item>
+  </Item>
+  <Item class="StarterPlayer" referent="RBX0006">
+    <Properties>
+      <string name="Name">StarterPlayer</string>
+    </Properties>
+    <Item class="StarterPlayerScripts" referent="RBX0007">
+      <Properties>
+        <string name="Name">StarterPlayerScripts</string>
+      </Properties>
+        <Item class="LocalScript" referent="RBX0022">
+          <Properties>
+            <string name="Name">ClientController</string>
+            <ProtectedString name="Source"><![CDATA[--!strict
+-- ClientController.client.luau
+-- Mobile & PC understandable Roblox HUD, 4-Mode Camera (3rd-Person, 1st-Person, Action, Top-Down),
+-- Overload Danger Meter, OP Robux Power Bar, and Impulse Survival / Revive Modals.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+
+local localPlayer = Players.LocalPlayer
+local playerGui = localPlayer:WaitForChild("PlayerGui")
+local camera = Workspace.CurrentCamera
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local GadgetCatalog = require(Shared:WaitForChild("GadgetCatalog"))
+local GameConfig = require(Shared:WaitForChild("GameConfig"))
+local MonetizationConfig = require(Shared:WaitForChild("MonetizationConfig"))
+local Remotes = require(Shared:WaitForChild("Remotes"))
+
+local remotes = Remotes.Get()
+
+-- Camera State
+local CAM_MODES = { "3RD PERSON", "1ST PERSON", "ACTION CAM", "TOP-DOWN" }
+local camIndex = 1
+local camTrauma = 0
+local lastState: { [string]: any } = { inMatch = false, phase = "LOBBY" }
+local survivalDeadline = 0
+local survivalDuration = 1
+
+-- Helpers for sleek Roblox UI construction
+local function makeFrame(parent: Instance, name: string, size: UDim2, pos: UDim2, bg: Color3, transp: number?): Frame
+	local f = Instance.new("Frame")
+	f.Name = name
+	f.Size = size
+	f.Position = pos
+	f.BackgroundColor3 = bg
+	f.BackgroundTransparency = transp or 0.12
+	f.BorderSizePixel = 0
+	f.Parent = parent
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 10)
+	c.Parent = f
+	return f
+end
+
+local function makeButton(parent: Instance, text: string, size: UDim2, bg: Color3, strokeColor: Color3?): TextButton
+	local b = Instance.new("TextButton")
+	b.Size = size
+	b.BackgroundColor3 = bg
+	b.TextColor3 = Color3.fromRGB(248, 250, 252)
+	b.Font = Enum.Font.GothamBlack
+	b.TextScaled = true
+	b.Text = text
+	b.AutoButtonColor = true
+	b.Parent = parent
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 8)
+	c.Parent = b
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 8)
+	pad.PaddingRight = UDim.new(0, 8)
+	pad.PaddingTop = UDim.new(0, 4)
+	pad.PaddingBottom = UDim.new(0, 4)
+	pad.Parent = b
+	if strokeColor then
+		local s = Instance.new("UIStroke")
+		s.Color = strokeColor
+		s.Thickness = 2
+		s.Parent = b
+	end
+	return b
+end
+
+-- === BUILD MAIN SCREEN GUI ===
+local gui = Instance.new("ScreenGui")
+gui.Name = "VoltageCircleHUD"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.Parent = playerGui
+
+-- 1. Top Status Bar
+local topBar = makeFrame(gui, "TopBar", UDim2.new(1, -24, 0, 48), UDim2.new(0, 12, 0, 46), Color3.fromRGB(11, 15, 24), 0.18)
+local topLayout = Instance.new("UIListLayout")
+topLayout.FillDirection = Enum.FillDirection.Horizontal
+topLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+topLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+topLayout.Padding = UDim.new(0, 8)
+topLayout.Parent = topBar
+
+local roundChip = Instance.new("TextLabel")
+roundChip.Size = UDim2.new(0, 220, 0, 34)
+roundChip.BackgroundColor3 = Color3.fromRGB(18, 25, 38)
+roundChip.Font = Enum.Font.GothamBlack
+roundChip.TextColor3 = Color3.fromRGB(250, 204, 21)
+roundChip.TextScaled = true
+roundChip.Text = "⚡ VOLTAGE CIRCLE"
+roundChip.Parent = topBar
+Instance.new("UICorner", roundChip).CornerRadius = UDim.new(0, 6)
+
+local statusChip = Instance.new("TextLabel")
+statusChip.Size = UDim2.new(0, 220, 0, 34)
+statusChip.BackgroundColor3 = Color3.fromRGB(18, 25, 38)
+statusChip.Font = Enum.Font.GothamBold
+statusChip.TextColor3 = Color3.fromRGB(56, 189, 248)
+statusChip.TextScaled = true
+statusChip.Text = "LOBBY — READY"
+statusChip.Parent = topBar
+Instance.new("UICorner", statusChip).CornerRadius = UDim.new(0, 6)
+
+local camBtn = makeButton(topBar, "📷 3RD PERSON", UDim2.new(0, 130, 0, 34), Color3.fromRGB(22, 34, 52), Color3.fromRGB(56, 189, 248))
+local passBtn = makeButton(topBar, "👑 PASSES", UDim2.new(0, 110, 0, 34), Color3.fromRGB(66, 46, 10), Color3.fromRGB(234, 179, 8))
+
+-- 2. Center Banner Toast
+local bannerToast = Instance.new("TextLabel")
+bannerToast.Name = "BannerToast"
+bannerToast.Size = UDim2.new(0.75, 0, 0, 42)
+bannerToast.Position = UDim2.new(0.125, 0, 0, 104)
+bannerToast.BackgroundColor3 = Color3.fromRGB(10, 14, 22)
+bannerToast.BackgroundTransparency = 0.16
+bannerToast.Font = Enum.Font.GothamBlack
+bannerToast.TextColor3 = Color3.fromRGB(250, 204, 21)
+bannerToast.TextScaled = true
+bannerToast.Text = "STEP ON A QUEUE PAD OR PRESS PLAY NOW FOR INSTANT MATCH!"
+bannerToast.Visible = true
+bannerToast.Parent = gui
+Instance.new("UICorner", bannerToast).CornerRadius = UDim.new(0, 8)
+
+-- 3. Lobby Auto-Matchmaking Dock
+local lobbyDock = makeFrame(gui, "LobbyDock", UDim2.new(0, 460, 0, 116), UDim2.new(0.5, -230, 1, -134), Color3.fromRGB(11, 15, 24), 0.14)
+local lobbyStroke = Instance.new("UIStroke")
+lobbyStroke.Color = Color3.fromRGB(56, 189, 248)
+lobbyStroke.Thickness = 2
+lobbyStroke.Parent = lobbyDock
+
+local playNowBtn = makeButton(lobbyDock, "⚡ PLAY NOW — AUTO-MATCHMAKING", UDim2.new(1, -20, 0, 52), Color3.fromRGB(22, 163, 74), Color3.fromRGB(74, 222, 128))
+playNowBtn.Position = UDim2.new(0, 10, 0, 10)
+
+local modeRow = Instance.new("Frame")
+modeRow.Size = UDim2.new(1, -20, 0, 38)
+modeRow.Position = UDim2.new(0, 10, 0, 70)
+modeRow.BackgroundTransparency = 1
+modeRow.Parent = lobbyDock
+local modeLayout = Instance.new("UIListLayout")
+modeLayout.FillDirection = Enum.FillDirection.Horizontal
+modeLayout.Padding = UDim.new(0, 8)
+modeLayout.Parent = modeRow
+
+local btn2P = makeButton(modeRow, "2P DUEL", UDim2.new(0.32, 0, 1, 0), Color3.fromRGB(14, 42, 66), Color3.fromRGB(56, 189, 248))
+local btn4P = makeButton(modeRow, "4P CLASSIC", UDim2.new(0.32, 0, 1, 0), Color3.fromRGB(64, 44, 10), Color3.fromRGB(234, 179, 8))
+local btn6P = makeButton(modeRow, "6P CHAOS", UDim2.new(0.32, 0, 1, 0), Color3.fromRGB(74, 16, 20), Color3.fromRGB(239, 68, 68))
+
+local leaveQueueBtn = makeButton(lobbyDock, "❌ CANCEL MATCHMAKING", UDim2.new(1, -20, 0, 38), Color3.fromRGB(153, 27, 27), Color3.fromRGB(239, 68, 68))
+leaveQueueBtn.Position = UDim2.new(0, 10, 0, 70)
+leaveQueueBtn.Visible = false
+
+-- 4. Match Action Dock (Understandable Danger Meter + 2 Giant Buttons + Gadgets + OP Powers!)
+local matchDock = makeFrame(gui, "MatchDock", UDim2.new(0, 560, 0, 210), UDim2.new(0.5, -280, 1, -222), Color3.fromRGB(11, 15, 24), 0.16)
+matchDock.Visible = false
+
+local dangerMeter = Instance.new("TextLabel")
+dangerMeter.Size = UDim2.new(1, -16, 0, 30)
+dangerMeter.Position = UDim2.new(0, 8, 0, 6)
+dangerMeter.BackgroundColor3 = Color3.fromRGB(20, 45, 30)
+dangerMeter.Font = Enum.Font.GothamBlack
+dangerMeter.TextColor3 = Color3.fromRGB(134, 239, 172)
+dangerMeter.TextScaled = true
+dangerMeter.Text = "⚡ YOUR CHARGE: 0 / 21 GW — SAFE TO CHARGE"
+dangerMeter.Parent = matchDock
+Instance.new("UICorner", dangerMeter).CornerRadius = UDim.new(0, 6)
+
+-- Gadget Row
+local gadgetRow = Instance.new("Frame")
+gadgetRow.Size = UDim2.new(1, -16, 0, 38)
+gadgetRow.Position = UDim2.new(0, 8, 0, 42)
+gadgetRow.BackgroundTransparency = 1
+gadgetRow.Parent = matchDock
+local gadgetLayout = Instance.new("UIListLayout")
+gadgetLayout.FillDirection = Enum.FillDirection.Horizontal
+gadgetLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+gadgetLayout.Padding = UDim.new(0, 6)
+gadgetLayout.Parent = gadgetRow
+
+-- Main Turn Action Row (Charge + Lock OR Target Buttons)
+local actionRow = Instance.new("Frame")
+actionRow.Size = UDim2.new(1, -16, 0, 58)
+actionRow.Position = UDim2.new(0, 8, 0, 86)
+actionRow.BackgroundTransparency = 1
+actionRow.Parent = matchDock
+local actionLayout = Instance.new("UIListLayout")
+actionLayout.FillDirection = Enum.FillDirection.Horizontal
+actionLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+actionLayout.Padding = UDim.new(0, 10)
+actionLayout.Parent = actionRow
+
+-- OP Robux Powers Bar (Always accessible when player wants an instant edge!)
+local opRow = Instance.new("Frame")
+opRow.Size = UDim2.new(1, -16, 0, 36)
+opRow.Position = UDim2.new(0, 8, 0, 150)
+opRow.BackgroundTransparency = 1
+opRow.Parent = matchDock
+local opLayout = Instance.new("UIListLayout")
+opLayout.FillDirection = Enum.FillDirection.Horizontal
+opLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+opLayout.Padding = UDim.new(0, 6)
+opLayout.Parent = opRow
+
+local opOrder = { "OP_PERFECT_21", "OP_XRAY_VISION", "OP_EMP_NUKE" }
+for _, key in ipairs(opOrder) do
+	local meta = MonetizationConfig.PRODUCTS[key]
+	local btn = makeButton(
+		opRow,
+		string.format("%s (%d R$)", meta.shortLabel, meta.robuxPrice),
+		UDim2.new(0.32, 0, 1, 0),
+		Color3.fromRGB(38, 24, 10),
+		meta.accentColor
+	)
+	btn.MouseButton1Click:Connect(function()
+		remotes.PlayerAction:FireServer({ type = "BUY_OP_POWER", productKey = key })
+	end)
+end
+
+-- Quick-Taunt Strip (Left Side)
+local tauntBar = makeFrame(gui, "TauntBar", UDim2.new(0, 146, 0, 160), UDim2.new(0, 12, 1, -180), Color3.fromRGB(11, 15, 24), 0.25)
+tauntBar.Visible = false
+local tauntLayout = Instance.new("UIListLayout")
+tauntLayout.Padding = UDim.new(0, 5)
+tauntLayout.Parent = tauntBar
+for _, line in ipairs({ "IT'S LIVE!", "PURE DUD!", "GOT 21 GW!", "ZAP ME!" }) do
+	local tb = makeButton(tauntBar, "💬 " .. line, UDim2.new(1, -8, 0, 34), Color3.fromRGB(20, 28, 42), Color3.fromRGB(100, 116, 139))
+	tb.MouseButton1Click:Connect(function()
+		remotes.PlayerAction:FireServer({ type = "QUICK_TAUNT", text = line })
+	end)
+end
+
+-- 5. Dramatic "STUCK / ABOUT TO DIE!" Impulse Survival & Revive Modal
+local survivalModal = makeFrame(gui, "SurvivalModal", UDim2.new(0, 440, 0, 250), UDim2.new(0.5, -220, 0.5, -135), Color3.fromRGB(24, 10, 14), 0.05)
+survivalModal.Visible = false
+local survStroke = Instance.new("UIStroke")
+survStroke.Color = Color3.fromRGB(239, 68, 68)
+survStroke.Thickness = 4
+survStroke.Parent = survivalModal
+
+local survTitle = Instance.new("TextLabel")
+survTitle.Size = UDim2.new(1, -20, 0, 40)
+survTitle.Position = UDim2.new(0, 10, 0, 10)
+survTitle.BackgroundTransparency = 1
+survTitle.Font = Enum.Font.GothamBlack
+survTitle.TextColor3 = Color3.fromRGB(254, 202, 202)
+survTitle.TextScaled = true
+survTitle.Text = "⚡ SURVIVE NOW!"
+survTitle.Parent = survivalModal
+
+local survTimerBg = makeFrame(survivalModal, "TimerBg", UDim2.new(1, -24, 0, 12), UDim2.new(0, 12, 0, 54), Color3.fromRGB(45, 18, 22), 0)
+local survTimerFill = makeFrame(survTimerBg, "Fill", UDim2.fromScale(1, 1), UDim2.fromScale(0, 0), Color3.fromRGB(239, 68, 68), 0)
+
+local survBtns = Instance.new("Frame")
+survBtns.Size = UDim2.new(1, -24, 0, 166)
+survBtns.Position = UDim2.new(0, 12, 0, 74)
+survBtns.BackgroundTransparency = 1
+survBtns.Parent = survivalModal
+local survLayout = Instance.new("UIListLayout")
+survLayout.Padding = UDim.new(0, 8)
+survLayout.Parent = survBtns
+
+-- 6. Gamepass Shop Modal
+local passModal = makeFrame(gui, "PassModal", UDim2.new(0, 420, 0, 260), UDim2.new(0.5, -210, 0.5, -130), Color3.fromRGB(15, 20, 32), 0.04)
+passModal.Visible = false
+local passStroke = Instance.new("UIStroke")
+passStroke.Color = Color3.fromRGB(234, 179, 8)
+passStroke.Thickness = 3
+passStroke.Parent = passModal
+
+local passTitle = Instance.new("TextLabel")
+passTitle.Size = UDim2.new(1, -20, 0, 36)
+passTitle.Position = UDim2.new(0, 10, 0, 8)
+passTitle.BackgroundTransparency = 1
+passTitle.Font = Enum.Font.GothamBlack
+passTitle.TextColor3 = Color3.fromRGB(250, 204, 21)
+passTitle.TextScaled = true
+passTitle.Text = "👑 VIP & PERMANENT PASSES"
+passTitle.Parent = passModal
+
+local passList = Instance.new("Frame")
+passList.Size = UDim2.new(1, -24, 0, 160)
+passList.Position = UDim2.new(0, 12, 0, 48)
+passList.BackgroundTransparency = 1
+passList.Parent = passModal
+Instance.new("UIListLayout", passList).Padding = UDim.new(0, 8)
+
+for _, gpKey in ipairs({ "VIP_HIGH_VOLTAGE", "EXTRA_GADGET_SLOT", "POD_ODDS_TRACKER" }) do
+	local gp = MonetizationConfig.GAMEPASSES[gpKey]
+	local b = makeButton(
+		passList,
+		string.format("%s %s — %d R$", gp.icon, gp.title, gp.robuxPrice),
+		UDim2.new(1, 0, 0, 46),
+		Color3.fromRGB(36, 30, 12),
+		Color3.fromRGB(234, 179, 8)
+	)
+	b.MouseButton1Click:Connect(function()
+		remotes.PlayerAction:FireServer({ type = "BUY_GAMEPASS", gamepassKey = gpKey })
+	end)
+end
+
+local passClose = makeButton(passModal, "CLOSE", UDim2.new(0, 120, 0, 34), Color3.fromRGB(51, 65, 85))
+passClose.Position = UDim2.new(0.5, -60, 1, -44)
+passClose.MouseButton1Click:Connect(function()
+	passModal.Visible = false
+end)
+
+-- === BUTTON CONNECTIONS ===
+playNowBtn.MouseButton1Click:Connect(function()
+	remotes.PlayerAction:FireServer({ type = "AUTO_MATCH" })
+end)
+btn2P.MouseButton1Click:Connect(function()
+	remotes.PlayerAction:FireServer({ type = "JOIN_QUEUE", modeId = "DUEL" })
+end)
+btn4P.MouseButton1Click:Connect(function()
+	remotes.PlayerAction:FireServer({ type = "JOIN_QUEUE", modeId = "CLASSIC" })
+end)
+btn6P.MouseButton1Click:Connect(function()
+	remotes.PlayerAction:FireServer({ type = "JOIN_QUEUE", modeId = "CHAOS" })
+end)
+leaveQueueBtn.MouseButton1Click:Connect(function()
+	remotes.PlayerAction:FireServer({ type = "LEAVE_QUEUE" })
+end)
+
+camBtn.MouseButton1Click:Connect(function()
+	camIndex = (camIndex % #CAM_MODES) + 1
+	camBtn.Text = "📷 " .. CAM_MODES[camIndex]
+end)
+
+passBtn.MouseButton1Click:Connect(function()
+	passModal.Visible = not passModal.Visible
+end)
+
+UserInputService.InputBegan:Connect(function(input, gp)
+	if gp then
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.C then
+		camIndex = (camIndex % #CAM_MODES) + 1
+		camBtn.Text = "📷 " .. CAM_MODES[camIndex]
+	end
+end)
+
+-- === RENDER MATCH HUD FROM SERVER SNAPSHOT ===
+local function clearChildrenKeepLayout(container: Instance)
+	for _, child in ipairs(container:GetChildren()) do
+		if not child:IsA("UIListLayout") then
+			child:Destroy()
+		end
+	end
+end
+
+local function updateMatchUI(state: { [string]: any })
+	lastState = state
+	local inMatch = state.inMatch == true
+	lobbyDock.Visible = not inMatch
+	matchDock.Visible = inMatch
+	tauntBar.Visible = inMatch
+
+	if not inMatch then
+		roundChip.Text = "⚡ VOLTAGE CIRCLE"
+		statusChip.Text = "LOBBY — READY"
+		survivalModal.Visible = false
+		if camera then
+			camera.CameraType = Enum.CameraType.Custom
+		end
+		return
+	end
+
+	local livePods = state.livePods or 0
+	local dudPods = state.dudPods or 0
+	local totalPods = math.max(1, livePods + dudPods)
+	local oddsSuffix = if state.hasOddsTracker then string.format(" (%d%% LIVE)", math.floor((livePods / totalPods) * 100)) else ""
+	roundChip.Text = string.format("R%d · 🔴%d LIVE · 🔵%d DUD%s", state.round or 1, livePods, dudPods, oddsSuffix)
+
+	-- Find local viewer entry
+	local viewer: any = nil
+	for _, p in ipairs(state.players or {}) do
+		if p.id == state.viewerId then
+			viewer = p
+			break
+		end
+	end
+
+	if viewer then
+		local heartsStr = string.rep("❤️", math.max(0, viewer.hearts)) .. string.rep("🖤", math.max(0, viewer.maxHearts - viewer.hearts))
+		local xrayInfo = ""
+		if state.xrayPods and #state.xrayPods > 0 then
+			xrayInfo = " · 👁️ " .. table.concat(state.xrayPods, ">")
+		elseif viewer.knownPod then
+			xrayInfo = " · 🔍 " .. viewer.knownPod
+		end
+		statusChip.Text = string.format("%s · %d/21 GW%s", heartsStr, viewer.charge, xrayInfo)
+
+		-- Color-Coded Overload Risk Meter (instantly understandable for every Roblox player!)
+		local chg = viewer.charge or 0
+		local riskPct = math.clamp(math.floor(((chg - 11) / 10) * 100), 0, 100)
+		if chg <= 11 then
+			dangerMeter.BackgroundColor3 = Color3.fromRGB(20, 60, 34)
+			dangerMeter.TextColor3 = Color3.fromRGB(134, 239, 172)
+			dangerMeter.Text = string.format("⚡ YOUR CHARGE: %d / 21 GW — SAFE (0%% OVERLOAD RISK)", chg)
+		elseif chg <= 16 then
+			dangerMeter.BackgroundColor3 = Color3.fromRGB(70, 52, 14)
+			dangerMeter.TextColor3 = Color3.fromRGB(253, 224, 71)
+			dangerMeter.Text = string.format("⚡ YOUR CHARGE: %d / 21 GW — RISKY (%d%% OVERLOAD RISK)", chg, riskPct)
+		elseif chg < 21 then
+			dangerMeter.BackgroundColor3 = Color3.fromRGB(88, 20, 24)
+			dangerMeter.TextColor3 = Color3.fromRGB(254, 202, 202)
+			dangerMeter.Text = string.format("⚠ YOUR CHARGE: %d / 21 GW — DANGER! (%d%% OVERLOAD RISK)", chg, riskPct)
+		else
+			dangerMeter.BackgroundColor3 = Color3.fromRGB(22, 78, 99)
+			dangerMeter.TextColor3 = Color3.fromRGB(186, 230, 253)
+			dangerMeter.Text = "👑 PERFECT 21 GW — LOCKED FOR TURRET CONTROL!"
+		end
+	end
+
+	-- Populate Gadgets
+	clearChildrenKeepLayout(gadgetRow)
+	local isMyTurn = (state.phase == "CHARGE_TURN" and state.activeTurnId == state.viewerId)
+	local isMyTurret = (state.phase == "TURRET_AIM" and state.turretControllerId == state.viewerId)
+	if viewer and (isMyTurn or isMyTurret) then
+		for idx, gId in ipairs(viewer.gadgets or {}) do
+			local meta = GadgetCatalog.ITEMS[gId]
+			if meta then
+				local disabled = isMyTurret and meta.chargePhaseOnly
+				local gb = makeButton(
+					gadgetRow,
+					meta.icon .. " " .. meta.shortCode,
+					UDim2.new(0, 104, 1, 0),
+					if disabled then Color3.fromRGB(30, 34, 42) else Color3.fromRGB(18, 26, 40),
+					meta.color
+				)
+				gb.Active = not disabled
+				gb.MouseButton1Click:Connect(function()
+					if not disabled then
+						remotes.PlayerAction:FireServer({ type = "USE_GADGET", gadgetIndex = idx })
+					end
+				end)
+			end
+		end
+	end
+
+	-- Populate Main Action Row
+	clearChildrenKeepLayout(actionRow)
+	if isMyTurn then
+		local chargeBtn = makeButton(actionRow, "⚡ CHARGE (+1..10 GW)", UDim2.new(0.48, 0, 1, 0), Color3.fromRGB(14, 74, 110), Color3.fromRGB(56, 189, 248))
+		chargeBtn.MouseButton1Click:Connect(function()
+			remotes.PlayerAction:FireServer({ type = "CHARGE" })
+		end)
+
+		local lockBtn = makeButton(actionRow, "🔒 LOCK IN (" .. tostring(viewer.charge) .. " GW)", UDim2.new(0.48, 0, 1, 0), Color3.fromRGB(88, 62, 12), Color3.fromRGB(234, 179, 8))
+		lockBtn.MouseButton1Click:Connect(function()
+			remotes.PlayerAction:FireServer({ type = "LOCK" })
+		end)
+	elseif isMyTurret then
+		if state.canDrainCore then
+			local drainBtn = makeButton(actionRow, "🔋 DRAIN CORE (EXTRA SHOT)", UDim2.new(0.32, 0, 1, 0), Color3.fromRGB(88, 62, 12), Color3.fromRGB(234, 179, 8))
+			drainBtn.MouseButton1Click:Connect(function()
+				remotes.PlayerAction:FireServer({ type = "DRAIN_CORE" })
+			end)
+		end
+		for _, rival in ipairs(state.players or {}) do
+			if rival.id ~= state.viewerId and not rival.eliminated then
+				local badge = (if rival.shield then " 🛡" else "") .. (if rival.reflector then " 🧲" else "")
+				local fireBtn = makeButton(
+					actionRow,
+					string.format("🎯 ZAP %s (%d❤️%s)", string.sub(rival.name, 1, 10), rival.hearts, badge),
+					UDim2.new(0, 140, 1, 0),
+					Color3.fromRGB(127, 29, 29),
+					Color3.fromRGB(239, 68, 68)
+				)
+				fireBtn.MouseButton1Click:Connect(function()
+					remotes.PlayerAction:FireServer({ type = "FIRE_TARGET", targetId = rival.id })
+				end)
+			end
+		end
+	else
+		local waitLbl = Instance.new("TextLabel")
+		waitLbl.Size = UDim2.fromScale(1, 1)
+		waitLbl.BackgroundTransparency = 1
+		waitLbl.Font = Enum.Font.GothamBold
+		waitLbl.TextColor3 = Color3.fromRGB(148, 163, 184)
+		waitLbl.TextScaled = true
+		waitLbl.Text = if state.phase == "TURRET_AIM" then "⚡ TURRET AIMING... WATCH THE BEAM!" else "⏳ WAITING FOR OTHER PLAYERS..."
+		waitLbl.Parent = actionRow
+	end
+end
+
+-- === SURVIVAL MODAL HANDLER ===
+local function showSurvivalModal(data: { [string]: any })
+	if data.kind == "CLOSE" then
+		survivalModal.Visible = false
+		return
+	end
+	clearChildrenKeepLayout(survBtns)
+	survivalDuration = math.max(1, data.durationSec or 5)
+	survivalDeadline = os.clock() + survivalDuration
+	survivalModal.Visible = true
+
+	if data.kind == "REVIVE" then
+		survTitle.Text = "💀 FLATLINED! JUMP BACK IN FOR REVENGE?"
+		local tickets = data.freeReviveTickets or 0
+		local meta = MonetizationConfig.PRODUCTS.EMERGENCY_REVIVE
+		local label = if tickets > 0
+			then "🎟 USE FREE REVIVE TICKET! (+2 ❤️ + SHIELD)"
+			else string.format("⚡ DEFIB REVIVE + SHIELD — %d R$", meta.robuxPrice)
+		local revBtn = makeButton(survBtns, label, UDim2.new(1, 0, 0, 62), Color3.fromRGB(22, 163, 74), Color3.fromRGB(74, 222, 128))
+		revBtn.MouseButton1Click:Connect(function()
+			remotes.PlayerAction:FireServer({ type = "BUY_OP_POWER", productKey = "EMERGENCY_REVIVE" })
+		end)
+		local skipBtn = makeButton(survBtns, "No Thanks (Watch Match)", UDim2.new(1, 0, 0, 42), Color3.fromRGB(30, 41, 59))
+		skipBtn.MouseButton1Click:Connect(function()
+			remotes.PlayerAction:FireServer({ type = "SKIP_PROMPT" })
+			survivalModal.Visible = false
+		end)
+	elseif data.kind == "PANIC" then
+		survTitle.Text = "⚠ TURRET LOCKED ON YOU! BLOCK IT?"
+		local shieldMeta = MonetizationConfig.PRODUCTS.PANIC_TITAN_SHIELD
+		local shieldBtn = makeButton(
+			survBtns,
+			string.format("🛡 INSTANT TITAN SHIELD — %d R$", shieldMeta.robuxPrice),
+			UDim2.new(1, 0, 0, 48),
+			Color3.fromRGB(14, 74, 110),
+			Color3.fromRGB(56, 189, 248)
+		)
+		shieldBtn.MouseButton1Click:Connect(function()
+			remotes.PlayerAction:FireServer({ type = "BUY_OP_POWER", productKey = "PANIC_TITAN_SHIELD" })
+		end)
+
+		if data.canReflect then
+			local refMeta = MonetizationConfig.PRODUCTS.PANIC_UNO_REFLECT
+			local refBtn = makeButton(
+				survBtns,
+				string.format("🧲 UNO REFLECT BEAM BACK! — %d R$", refMeta.robuxPrice),
+				UDim2.new(1, 0, 0, 48),
+				Color3.fromRGB(136, 19, 55),
+				Color3.fromRGB(244, 63, 94)
+			)
+			refBtn.MouseButton1Click:Connect(function()
+				remotes.PlayerAction:FireServer({ type = "BUY_OP_POWER", productKey = "PANIC_UNO_REFLECT" })
+			end)
+		end
+
+		local skipBtn = makeButton(survBtns, "Take My Chances (Skip)", UDim2.new(1, 0, 0, 38), Color3.fromRGB(30, 41, 59))
+		skipBtn.MouseButton1Click:Connect(function()
+			remotes.PlayerAction:FireServer({ type = "SKIP_PROMPT" })
+			survivalModal.Visible = false
+		end)
+	end
+end
+
+-- === REMOTE EVENT LISTENERS ===
+remotes.StateUpdate.OnClientEvent:Connect(updateMatchUI)
+remotes.SurvivalPrompt.OnClientEvent:Connect(showSurvivalModal)
+
+remotes.MatchmakingUpdate.OnClientEvent:Connect(function(info)
+	if info.queued then
+		playNowBtn.Text = string.format("⏳ %s (%d/%d) — STARTING IN %ds!", info.label, info.count, info.needed, info.countdown)
+		modeRow.Visible = false
+		leaveQueueBtn.Visible = true
+	else
+		playNowBtn.Text = "⚡ PLAY NOW — AUTO-MATCHMAKING"
+		modeRow.Visible = true
+		leaveQueueBtn.Visible = false
+	end
+end)
+
+remotes.BannerToast.OnClientEvent:Connect(function(text: string, color: Color3?)
+	bannerToast.Text = text
+	bannerToast.TextColor3 = color or Color3.fromRGB(250, 204, 21)
+	bannerToast.Visible = true
+	TweenService:Create(bannerToast, TweenInfo.new(0.18), { TextTransparency = 0 }):Play()
+end)
+
+remotes.TableFX.OnClientEvent:Connect(function(fx)
+	if fx.kind == "LIVE_ZAP" or fx.kind == "EMP_NUKE" then
+		camTrauma = 1.0
+	elseif fx.kind == "SHIELD_BLOCK" or fx.kind == "REVIVE" then
+		camTrauma = 0.45
+	elseif fx.kind == "SPEECH" then
+		bannerToast.Text = string.format("💬 %s: \"%s\"", fx.name or "PLAYER", fx.text or "")
+		bannerToast.TextColor3 = Color3.fromRGB(186, 230, 253)
+	end
+end)
+
+-- === 4-MODE CAMERA + COUNTDOWN LOOP ===
+RunService.RenderStepped:Connect(function(dt)
+	if survivalModal.Visible then
+		local frac = math.clamp((survivalDeadline - os.clock()) / survivalDuration, 0, 1)
+		survTimerFill.Size = UDim2.fromScale(frac, 1)
+	end
+
+	camTrauma = math.max(0, camTrauma - dt * 2.2)
+
+	if lastState.inMatch and camera and lastState.arenaCenter and lastState.viewerSeatIndex then
+		local center: Vector3 = lastState.arenaCenter
+		local seatIdx: number = lastState.viewerSeatIndex
+		local angle = ((seatIdx - 1) / 6) * math.pi * 2
+		local radial = Vector3.new(math.cos(angle), 0, math.sin(angle))
+		local right = Vector3.new(math.sin(angle), 0, -math.cos(angle))
+
+		local mode = CAM_MODES[camIndex]
+		local desiredPos: Vector3
+		local desiredLook: Vector3
+		if mode == "3RD PERSON" then
+			desiredPos = center + radial * 18.5 + right * 4.5 + Vector3.new(0, 10.5, 0)
+			desiredLook = center + Vector3.new(0, 4.2, 0)
+		elseif mode == "1ST PERSON" then
+			desiredPos = center + radial * 10.2 + Vector3.new(0, 6.2, 0)
+			desiredLook = center + Vector3.new(0, 4.0, 0)
+		elseif mode == "ACTION CAM" then
+			local t = os.clock() * 0.35
+			local a = angle + 0.7 + math.sin(t) * 0.45
+			desiredPos = center + Vector3.new(math.cos(a) * 16.5, 8.2, math.sin(a) * 16.5)
+			desiredLook = center + Vector3.new(0, 4.3, 0)
+		else
+			-- TOP-DOWN
+			desiredPos = center + radial * 6.0 + Vector3.new(0, 25.0, 0)
+			desiredLook = center + Vector3.new(0, 2.5, 0)
+		end
+
+		if camTrauma > 0.01 then
+			local mag = camTrauma * camTrauma * 1.4
+			desiredPos += Vector3.new((math.random() - 0.5) * mag, (math.random() - 0.5) * mag, (math.random() - 0.5) * mag)
+		end
+
+		camera.CameraType = Enum.CameraType.Scriptable
+		camera.CFrame = camera.CFrame:Lerp(CFrame.lookAt(desiredPos, desiredLook), math.min(1, dt * 6))
+	end
+end)
+]]></ProtectedString>
+          </Properties>
+        </Item>
+    </Item>
+  </Item>
+</roblox>
