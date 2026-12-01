@@ -75,7 +75,8 @@ def build_place() -> None:
     <Properties>
       <string name="Name">Lighting</string>
       <float name="ClockTime">0</float>
-      <float name="Brightness">1.6</float>
+      <float name="Brightness">1.65</float>
+      <bool name="GlobalShadows">true</bool>
     </Properties>
   </Item>
   <Item class="ReplicatedStorage" referent="RBX0003">

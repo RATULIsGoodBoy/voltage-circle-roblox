@@ -1,6 +1,6 @@
 --!strict
 -- MonetizationConfig.luau
--- Deterministic Robux Developer Products & Gamepasses (100% Compliant — ZERO paid random lootboxes!)
+-- Deterministic Robux Developer Products & Gamepasses (100% Compliant — ZERO paid random mystery crates!)
 -- Replace placeholder 0 IDs with your published Roblox Creator Dashboard Developer Product & Gamepass IDs.
 
 export type DevProductMeta = {

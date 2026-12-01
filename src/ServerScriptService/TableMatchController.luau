@@ -1,8 +1,9 @@
 --!strict
 -- TableMatchController.luau
 -- Server-authoritative match state machine for a single Voltage Circle Arena Table.
--- Includes Hidden Base Cell, Turret Control, Drain Core Extra-Shot, Panic Survival Prompts,
--- Second-Chance Defib Revive, OP Robux Powers, Tiebreaker Graze, and Coward Surge Check.
+-- Hardened v3.0 Gold Master (Gate 4 Beta Hardened): strict allowlists, SurvivalPrompt anti-spoofing,
+-- bot gadget-cap deadlock guard, turn-level anti-stall timers, simultaneous-death safe Defib Revive,
+-- anti-churn OP Power caps, live Chair/Beam cosmetics, anticipation pause, and WARDEN OVERSEER Overtime Boss.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -23,6 +24,8 @@ export type SeatContestant = {
 	name: string,
 	seatIndex: number,
 	isBot: boolean,
+	isBoss: boolean,
+	personality: BotBrain.BotPersonality?,
 	player: Player?,
 	botRig: Model?,
 	hearts: number,
@@ -42,6 +45,16 @@ export type SeatContestant = {
 	revivedOnce: boolean,
 	bountyActive: boolean,
 	chairSkinId: string,
+	equippedBeamId: string,
+	equippedBeamColor: Color3,
+}
+
+type SurvivalPromptState = {
+	playerId: string,
+	kind: "PANIC" | "REVIVE",
+	canReflect: boolean,
+	resolved: boolean,
+	choice: string?,
 }
 
 export type TableMatch = {
@@ -51,6 +64,7 @@ export type TableMatch = {
 	round: number,
 	modifierId: string,
 	phase: string,
+	firingTurret: boolean,
 	contestants: { SeatContestant },
 	pods: { string },
 	currentTurnIdx: number,
@@ -60,6 +74,10 @@ export type TableMatch = {
 	cellsRevealed: boolean,
 	overtimeTriggered: boolean,
 	cowardCheckUsed: boolean,
+	roundEmpCount: number,
+	roundOpUsedByUser: { [number]: number },
+	matchPerfect21ByUser: { [number]: number },
+	tauntCooldownByUser: { [number]: number },
 	spectatorPredictions: { [string]: string },
 	pendingAction: {
 		kind: string,
@@ -67,12 +85,10 @@ export type TableMatch = {
 		resolved: boolean,
 		result: any,
 	}?,
-	pendingSurvival: {
-		playerId: string,
-		kind: "PANIC" | "REVIVE",
-		resolved: boolean,
-		choice: string?,
-	}?,
+	pendingSurvivals: { [string]: SurvivalPromptState },
+	activeSurvivalPrompts: number,
+	playerRemovingConn: RBXScriptConnection?,
+	charAddedConns: { RBXScriptConnection },
 	onMatchFinished: ((arenaId: number) -> ())?,
 }
 
@@ -87,6 +103,15 @@ local function sumCells(cells: { number }): number
 	return total
 end
 
+local function isValidIntInRange(n: any, minVal: number, maxVal: number): boolean
+	return type(n) == "number" and n == n and math.abs(n) ~= math.huge and math.floor(n) == n and n >= minVal and n <= maxVal
+end
+
+local function getBeamColor(beamId: string): Color3
+	local meta = CosmeticCatalog.BEAMS[beamId]
+	return if meta then meta.beamColor else Color3.fromRGB(239, 68, 68)
+end
+
 local function makePodBatch(): { string }
 	local count = math.random(4, 6)
 	local liveCount = math.random(math.max(1, math.floor(count / 3)), count - 1)
@@ -94,7 +119,6 @@ local function makePodBatch(): { string }
 	for i = 1, count do
 		table.insert(batch, if i <= liveCount then "LIVE" else "DUD")
 	end
-	-- Fisher-Yates shuffle
 	for i = #batch, 2, -1 do
 		local j = math.random(1, i)
 		batch[i], batch[j] = batch[j], batch[i]
@@ -105,7 +129,7 @@ end
 local function drawCell(allowSuper: boolean, superMult: number?): (number, boolean)
 	local rate = GameConfig.SUPER_CELL_CHANCE * (superMult or 1.0)
 	if allowSuper and math.random() < rate then
-		return 0, true -- Super Cell -> auto-snaps hand to 21 GW!
+		return 0, true -- Super Cell -> auto-snaps charge to exact 21 GW!
 	end
 	local idx = math.random(1, #GameConfig.CELL_VALUES)
 	return GameConfig.CELL_VALUES[idx], false
@@ -119,6 +143,7 @@ function TableMatchController.new(arena: ArenaBuilder.ArenaRig, lobbySpawn: Vect
 		round = 1,
 		modifierId = "STANDARD",
 		phase = "IDLE",
+		firingTurret = false,
 		contestants = {},
 		pods = {},
 		currentTurnIdx = 1,
@@ -128,9 +153,16 @@ function TableMatchController.new(arena: ArenaBuilder.ArenaRig, lobbySpawn: Vect
 		cellsRevealed = false,
 		overtimeTriggered = false,
 		cowardCheckUsed = false,
+		roundEmpCount = 0,
+		roundOpUsedByUser = {},
+		matchPerfect21ByUser = {},
+		tauntCooldownByUser = {},
 		spectatorPredictions = {},
 		pendingAction = nil,
-		pendingSurvival = nil,
+		pendingSurvivals = {},
+		activeSurvivalPrompts = 0,
+		playerRemovingConn = nil,
+		charAddedConns = {},
 		onMatchFinished = nil,
 	}, TableMatchController)
 	return self
@@ -168,6 +200,15 @@ function TableMatchController:HasAliveHuman(): boolean
 	return false
 end
 
+function TableMatchController:HasConnectedHuman(): boolean
+	for _, c in ipairs(self.contestants) do
+		if not c.isBot and c.player and c.player.Parent then
+			return true
+		end
+	end
+	return false
+end
+
 function TableMatchController:GetPodCounts(): (number, number)
 	local live, dud = 0, 0
 	for _, p in ipairs(self.pods) do
@@ -190,6 +231,7 @@ function TableMatchController:BroadcastToast(text: string, color: Color3)
 end
 
 function TableMatchController:BroadcastFX(fxPayload: { [string]: any })
+	fxPayload.arenaId = self.arena.arenaId
 	local remotes = Remotes.Get()
 	for _, c in ipairs(self.contestants) do
 		if c.player and c.player.Parent then
@@ -198,13 +240,59 @@ function TableMatchController:BroadcastFX(fxPayload: { [string]: any })
 	end
 end
 
+function TableMatchController:RefreshPlayerCosmetics(player: Player)
+	local actor = self:GetContestantByPlayer(player)
+	if not actor then
+		return
+	end
+	local profile = PlayerDataService.GetProfile(player)
+	actor.chairSkinId = profile.EquippedChair
+	actor.equippedBeamId = profile.EquippedBeam
+	actor.equippedBeamColor = getBeamColor(profile.EquippedBeam)
+	self:SyncAllClients()
+end
+
+function TableMatchController:HandlePlayerRemoving(player: Player)
+	if not self.active then
+		return
+	end
+	local seat = self:GetContestantByPlayer(player)
+	if not seat then
+		return
+	end
+	seat.eliminated = true
+	seat.hearts = 0
+	seat.shield = false
+	seat.reflector = false
+	seat.bountyActive = false
+	seat.overcharge2X = false
+
+	local surv = self.pendingSurvivals[seat.id]
+	if surv and not surv.resolved then
+		surv.choice = "SKIP"
+		surv.resolved = true
+	end
+
+	if self.pendingAction and self.pendingAction.actorId == seat.id and not self.pendingAction.resolved then
+		self.pendingAction.result = if self.pendingAction.kind == "CHARGE_TURN" then { type = "LOCK" } else { type = "FIRE_TARGET" }
+		self.pendingAction.resolved = true
+	end
+
+	self:BroadcastToast("🔌 " .. seat.name .. " disconnected — Containment Chair powered down!", Color3.fromRGB(148, 163, 184))
+	self:SyncAllClients()
+end
+
 function TableMatchController:UpdateArenaBillboards()
+	local maxCharge = 0
+	local aliveCount = 0
 	for _, seatRig in ipairs(self.arena.seats) do
 		local found: SeatContestant? = nil
 		for _, c in ipairs(self.contestants) do
 			if c.seatIndex == seatRig.seatIndex then
-				found = c
-				break
+				-- Prefer active occupant if an eliminated entry ever shared an index
+				if not found or (found.eliminated and not c.eliminated) then
+					found = c
+				end
 			end
 		end
 
@@ -216,9 +304,17 @@ function TableMatchController:UpdateArenaBillboards()
 			seatRig.ringPart.Color = Color3.fromRGB(30, 41, 59)
 		else
 			local total = sumCells(found.cells)
+			if not found.eliminated and found.hearts > 0 then
+				aliveCount += 1
+				if total > maxCharge and not found.overloaded then
+					maxCharge = total
+				end
+			end
 			local isTurn = (self.phase == "CHARGE_TURN" and self.contestants[self.currentTurnIdx] == found)
 			local isCtrl = (self.phase == "TURRET_AIM" and self.turretControllerId == found.id)
+			local bossTag = if found.isBoss then " [👑 BOSS]" else ""
 			seatRig.statusLabel.Text = found.name
+				.. bossTag
 				.. (if found.bountyActive and not found.eliminated then " [🎯 BOUNTY]" else "")
 				.. (if found.eliminated then " [OUT]" elseif isCtrl then " [TURRET]" elseif isTurn then " [TURN]" elseif found.clamped then " [CLAMPED]" else "")
 			if found.eliminated then
@@ -234,7 +330,7 @@ function TableMatchController:UpdateArenaBillboards()
 			end
 			seatRig.heartsLabel.Text = string.rep("❤️", math.max(0, found.hearts))
 				.. string.rep("🖤", math.max(0, found.maxHearts - found.hearts))
-			seatRig.shieldDome.Transparency = if found.shield and not found.eliminated then 0.55 else 1
+			seatRig.shieldDome.Transparency = if found.shield and not found.eliminated then 0.52 else 1
 			local chairSkin = CosmeticCatalog.CHAIRS[found.chairSkinId]
 			local defaultRing = if chairSkin then chairSkin.ringColor else Color3.fromRGB(34, 197, 94)
 			seatRig.ringPart.Color = if found.eliminated
@@ -245,6 +341,27 @@ function TableMatchController:UpdateArenaBillboards()
 				elseif found.reflector then Color3.fromRGB(244, 63, 94)
 				else defaultRing
 		end
+	end
+
+	-- Update Plasma Core intensity & BOTH faces of overhead Arena status signs (fixes PERF-01)
+	if (ArenaBuilder :: any).UpdateCoreIntensity then
+		(ArenaBuilder :: any).UpdateCoreIntensity(self.arena, maxCharge, self.overtimeTriggered)
+	end
+	local statusText: string
+	if self.active then
+		local modMeta = (GameConfig.ROUND_MODIFIERS :: any)[self.modifierId] or GameConfig.ROUND_MODIFIERS.STANDARD
+		local prefix = if self.overtimeTriggered then "👑 BOSS OVERTIME" else ("ROUND " .. tostring(self.round))
+		statusText = string.format("%s · %s · %d ALIVE · MAX %d/21 GW", prefix, modMeta.name, aliveCount, maxCharge)
+	else
+		statusText = "ARENA READY · STEP ON A QUEUE PAD TO PLAY!"
+	end
+	local labels = (self.arena :: any).statusLabels :: { TextLabel }?
+	if labels then
+		for _, lbl in ipairs(labels) do
+			lbl.Text = statusText
+		end
+	elseif (self.arena :: any).statusLabel then
+		((self.arena :: any).statusLabel :: TextLabel).Text = statusText
 	end
 end
 
@@ -272,6 +389,7 @@ function TableMatchController:SyncAllClients()
 					name = c.name,
 					seatIndex = c.seatIndex,
 					isBot = c.isBot,
+					isBoss = c.isBoss,
 					hearts = c.hearts,
 					maxHearts = c.maxHearts,
 					charge = visCharge,
@@ -300,6 +418,7 @@ function TableMatchController:SyncAllClients()
 			local modMeta = (GameConfig.ROUND_MODIFIERS :: any)[self.modifierId] or GameConfig.ROUND_MODIFIERS.STANDARD
 			local hidePods = (self.modifierId == "BLACKOUT_CORE" and not viewer.xrayActive)
 			local activeTurnC = self.contestants[self.currentTurnIdx]
+			local uid = viewer.player.UserId
 			remotes.StateUpdate:FireClient(viewer.player, {
 				inMatch = self.active,
 				arenaId = self.arena.arenaId,
@@ -309,6 +428,7 @@ function TableMatchController:SyncAllClients()
 				modifierName = modMeta.name,
 				modifierDesc = modMeta.shortDesc,
 				phase = self.phase,
+				cellsRevealed = self.cellsRevealed,
 				viewerId = viewer.id,
 				viewerSeatIndex = viewer.seatIndex,
 				activeTurnId = if activeTurnC then activeTurnC.id else nil,
@@ -322,6 +442,9 @@ function TableMatchController:SyncAllClients()
 				myPrediction = self.spectatorPredictions[viewer.id],
 				xrayPods = nextThree,
 				overtime = self.overtimeTriggered,
+				empRemaining = math.max(0, GameConfig.MAX_EMP_NUKES_PER_ROUND - self.roundEmpCount),
+				opRemainingThisRound = math.max(0, GameConfig.MAX_OP_POWERS_PER_ROUND_PER_PLAYER - (self.roundOpUsedByUser[uid] or 0)),
+				perfect21Remaining = math.max(0, GameConfig.MAX_PERFECT_21_PER_MATCH - (self.matchPerfect21ByUser[uid] or 0)),
 				players = playersSnap,
 			})
 		end
@@ -339,14 +462,15 @@ function TableMatchController:SeatPlayer(player: Player, seatRig: ArenaBuilder.S
 		hrp.CFrame = seatRig.seat.CFrame * CFrame.new(0, 2.6, 0)
 		seatRig.seat.Disabled = false
 		task.defer(function()
-			if hum and hum.Parent then
+			if hum and hum.Parent and self.active then
 				seatRig.seat:Sit(hum)
 			end
 		end)
 	end
 end
 
-function TableMatchController:ReturnPlayersToLobby()
+-- Complete idempotent Arena reset (Mandate GL-PERF-04 / PERF-01)
+function TableMatchController:ResetTable()
 	local remotes = Remotes.Get()
 	for _, c in ipairs(self.contestants) do
 		if c.botRig then
@@ -354,6 +478,7 @@ function TableMatchController:ReturnPlayersToLobby()
 			c.botRig = nil
 		end
 		if c.player and c.player.Parent then
+			remotes.SurvivalPrompt:FireClient(c.player, { kind = "CLOSE" })
 			remotes.StateUpdate:FireClient(c.player, { inMatch = false, phase = "LOBBY" })
 			local char = c.player.Character
 			if char then
@@ -368,12 +493,62 @@ function TableMatchController:ReturnPlayersToLobby()
 			end
 		end
 	end
+
+	-- Sweep any stray Bot_* or Boss_* models under this Arena
+	for _, desc in ipairs(self.arena.model:GetDescendants()) do
+		if desc:IsA("Model") and (string.sub(desc.Name, 1, 4) == "Bot_" or string.sub(desc.Name, 1, 5) == "Boss_") then
+			desc:Destroy()
+		end
+	end
+
+	self.arena.laserBeam.Enabled = false
+	self.arena.laserBeam.Attachment1 = nil
+	self.arena.laserBeam.Color = ColorSequence.new(Color3.fromRGB(239, 68, 68))
 	for _, s in ipairs(self.arena.seats) do
 		s.seat.Disabled = true
+		s.shieldDome.Transparency = 1
+		s.ringPart.Color = Color3.fromRGB(30, 41, 59)
+		s.statusLabel.Text = "OPEN SEAT"
+		s.chargeLabel.Text = "--"
+		s.heartsLabel.Text = ""
 	end
+
+	if self.playerRemovingConn then
+		self.playerRemovingConn:Disconnect()
+		self.playerRemovingConn = nil
+	end
+	for _, conn in ipairs(self.charAddedConns) do
+		conn:Disconnect()
+	end
+	self.charAddedConns = {}
+
+	self.active = false
+	self.round = 1
+	self.modifierId = "STANDARD"
+	self.phase = "IDLE"
+	self.firingTurret = false
+	self.currentTurnIdx = 1
+	self.turretBonusDmg = 0
+	self.drainCoreUsed = false
+	self.cellsRevealed = false
+	self.cowardCheckUsed = false
+	self.contestants = {}
+	self.pods = {}
+	self.turretControllerId = nil
+	self.pendingAction = nil
+	self.pendingSurvivals = {}
+	self.activeSurvivalPrompts = 0
+	self.spectatorPredictions = {}
+	self.roundEmpCount = 0
+	self.roundOpUsedByUser = {}
+	self.matchPerfect21ByUser = {}
+	self.tauntCooldownByUser = {}
+	self.overtimeTriggered = false
+
+	self:UpdateArenaBillboards()
 end
 
-function TableMatchController:AimTurretAtSeat(seatIndex: number)
+function TableMatchController:AimTurretAtSeat(seatIndex: number, beamColor: Color3?)
 	local targetRig = self.arena.seats[seatIndex]
 	if not targetRig then
 		return
@@ -382,6 +557,7 @@ function TableMatchController:AimTurretAtSeat(seatIndex: number)
 	local look = CFrame.lookAt(pivotPos, Vector3.new(targetRig.worldPos.X, pivotPos.Y, targetRig.worldPos.Z))
 	self.arena.turretPivot.CFrame = look
 	self.arena.turretBarrel.CFrame = look * CFrame.new(0, 0.3, -2.4)
+	self.arena.laserBeam.Color = ColorSequence.new(beamColor or Color3.fromRGB(239, 68, 68))
 	self.arena.laserBeam.Attachment1 = targetRig.targetAttach
 	self.arena.laserBeam.Enabled = true
 end
@@ -393,23 +569,30 @@ function TableMatchController:EnsurePodsLoaded()
 			c.knownPod = nil
 		end
 		local live, dud = self:GetPodCounts()
-		self:BroadcastToast(string.format("🔋 CORE RELOADED: %d LIVE · %d DUD PODS!", live, dud), Color3.fromRGB(56, 189, 248))
+		local podText = if self.modifierId == "BLACKOUT_CORE" then "?? LIVE · ?? DUD (BLACKOUT!)" else string.format("%d LIVE · %d DUD PODS!", live, dud)
+		self:BroadcastToast("🔋 CORE RELOADED: " .. podText, Color3.fromRGB(56, 189, 248))
 	end
 end
 
--- Impulse Survival Window ("Stuck / About to Die" Robux Prompt)
+-- Impulse Survival Window ("Stuck / About to Die" Robux Prompt) — tracks exact window & canReflect (fixes SEC-02)
 function TableMatchController:RunSurvivalPrompt(target: SeatContestant, kind: "PANIC" | "REVIVE", canReflect: boolean): boolean
 	if target.isBot or not target.player or not target.player.Parent then
 		return false
 	end
+	if self.pendingSurvivals[target.id] then
+		return false
+	end
 
 	local duration = if kind == "REVIVE" then GameConfig.REVIVE_WINDOW_SEC else GameConfig.PANIC_PROMPT_SEC
-	self.pendingSurvival = {
+	local promptState: SurvivalPromptState = {
 		playerId = target.id,
 		kind = kind,
+		canReflect = canReflect,
 		resolved = false,
 		choice = nil,
 	}
+	self.pendingSurvivals[target.id] = promptState
+	self.activeSurvivalPrompts += 1
 
 	local profile = PlayerDataService.GetProfile(target.player)
 	Remotes.Get().SurvivalPrompt:FireClient(target.player, {
@@ -420,113 +603,266 @@ function TableMatchController:RunSurvivalPrompt(target: SeatContestant, kind: "P
 	})
 
 	local deadline = os.clock() + duration
-	while self.active and self.pendingSurvival and not self.pendingSurvival.resolved and os.clock() < deadline do
+	while self.active and not promptState.resolved and os.clock() < deadline do
+		if not target.player or not target.player.Parent then
+			promptState.choice = "SKIP"
+			promptState.resolved = true
+			break
+		end
 		task.wait(0.1)
 	end
 
-	local bought = false
-	if self.pendingSurvival and self.pendingSurvival.choice == "SAVED" then
-		bought = true
-	end
-	self.pendingSurvival = nil
+	local bought = (promptState.choice == "SAVED")
+	self.pendingSurvivals[target.id] = nil
+	self.activeSurvivalPrompts = math.max(0, self.activeSurvivalPrompts - 1)
 	if target.player and target.player.Parent then
 		Remotes.Get().SurvivalPrompt:FireClient(target.player, { kind = "CLOSE" })
 	end
 	return bought
 end
 
+function TableMatchController:WaitForActiveRevives()
+	local guardDeadline = os.clock() + GameConfig.REVIVE_WINDOW_SEC + 1.5
+	while self.active and self.activeSurvivalPrompts > 0 and os.clock() < guardDeadline do
+		task.wait(0.1)
+	end
+end
+
+-- Unified Fatal Hit Handler: guarantees 8s Defib Revive chance for humans & awards Elimination + Bounty Volts (fixes CONC-02)
+function TableMatchController:ResolveFatalHit(victim: SeatContestant, killer: SeatContestant?)
+	if victim.eliminated or victim.hearts > 0 then
+		return
+	end
+	local existingPrompt = self.pendingSurvivals[victim.id]
+	if existingPrompt and existingPrompt.kind == "REVIVE" and not existingPrompt.resolved then
+		return -- Another concurrent lethal check is already hosting their 8s Revive countdown
+	end
+
+	local revived = false
+	if not victim.isBot and not victim.revivedOnce and victim.player and victim.player.Parent then
+		revived = self:RunSurvivalPrompt(victim, "REVIVE", false)
+	end
+	if revived or victim.hearts > 0 or victim.eliminated then
+		return
+	end
+
+	victim.eliminated = true
+	self:BroadcastToast("💀 " .. victim.name .. " WAS ELIMINATED!", Color3.fromRGB(239, 68, 68))
+
+	if killer and killer.player and killer.player.Parent and killer.id ~= victim.id then
+		local bonus = 0
+		if victim.bountyActive then
+			victim.bountyActive = false
+			bonus = GameConfig.BOUNTY_BONUS_VOLTS
+			self:BroadcastToast(
+				"🎯 BOUNTY CLAIMED! " .. killer.name .. " collected +" .. tostring(bonus) .. " Bonus Volts!",
+				Color3.fromRGB(250, 204, 21)
+			)
+		end
+		PlayerDataService.AddVolts(
+			killer.player,
+			GameConfig.VOLTS_PER_ELIMINATION + bonus,
+			MonetizationService.HasGamepass(killer.player, "VIP_HIGH_VOLTAGE")
+		)
+	end
+	self:SyncAllClients()
+end
+
+-- Strict Pre-Purchase & Server-Authoritative Eligibility Check (fixes SEC-02, SEC-04, CONC-02)
+function TableMatchController:CanUseMonetizationPower(player: Player, productKey: string): (boolean, string?)
+	if not self.active then
+		return false, "Match is not active right now!"
+	end
+	local actor = self:GetContestantByPlayer(player)
+	if not actor then
+		return false, "You are not seated at this Arena!"
+	end
+
+	local surv = self.pendingSurvivals[actor.id]
+
+	-- 1. Survival Prompts: strictly gated to their live server-opened countdown window (SEC-02)
+	if productKey == "EMERGENCY_REVIVE" then
+		if actor.revivedOnce then
+			return false, "Defib Revive can only be used once per match!"
+		end
+		if not surv or surv.resolved or surv.kind ~= "REVIVE" then
+			return false, "Defib Revive is only available during the 8s Revive countdown!"
+		end
+		return true, nil
+	elseif productKey == "PANIC_TITAN_SHIELD" then
+		if actor.eliminated or actor.hearts <= 0 or actor.shield then
+			return false, "Titan Shield cannot be deployed right now!"
+		end
+		if not surv or surv.resolved or surv.kind ~= "PANIC" then
+			return false, "Instant Titan Shield is only available during a Panic warning!"
+		end
+		return true, nil
+	elseif productKey == "PANIC_UNO_REFLECT" then
+		if actor.eliminated or actor.hearts <= 0 or actor.reflector then
+			return false, "Uno Reflector cannot be armed right now!"
+		end
+		if not surv or surv.resolved or surv.kind ~= "PANIC" or not surv.canReflect then
+			return false, "Instant Uno Reflect is only available when a rival aims at you!"
+		end
+		return true, nil
+	end
+
+	-- 2. Offensive / Tactical OP Powers: only during active combat turns when no turret shot/revive is mid-flight (CONC-02)
+	if self.phase ~= "CHARGE_TURN" and self.phase ~= "TURRET_AIM" then
+		return false, "Wait for the active combat round to use OP powers!"
+	end
+	if self.firingTurret or self.activeSurvivalPrompts > 0 then
+		return false, "Wait until the current Turret discharge finishes!"
+	end
+	if actor.eliminated or actor.hearts <= 0 then
+		return false, "Eliminated spectators cannot activate combat OP powers!"
+	end
+
+	local uid = player.UserId
+	local opThisRound = self.roundOpUsedByUser[uid] or 0
+	if opThisRound >= GameConfig.MAX_OP_POWERS_PER_ROUND_PER_PLAYER then
+		return false, "OP Power cooldown: max 1 OP Power per round!"
+	end
+
+	if productKey == "OP_EMP_NUKE" then
+		if self.roundEmpCount >= GameConfig.MAX_EMP_NUKES_PER_ROUND then
+			return false, "Table EMP limit reached (max 1 EMP Nuke per round)!"
+		end
+		return true, nil
+	elseif productKey == "OP_PERFECT_21" then
+		if self.phase ~= "CHARGE_TURN" then
+			return false, "Perfect 21 can only be activated during the Charge Phase!"
+		end
+		if actor.overloaded or actor.clamped then
+			return false, "Cannot use Perfect 21 while Overloaded or Shock-Clamped!"
+		end
+		if sumCells(actor.cells) >= GameConfig.MAX_CHARGE then
+			return false, "You are already at 21 GW!"
+		end
+		local usedMatch = self.matchPerfect21ByUser[uid] or 0
+		if usedMatch >= GameConfig.MAX_PERFECT_21_PER_MATCH then
+			return false, "Perfect 21 limit reached (max 2 per match)!"
+		end
+		return true, nil
+	elseif productKey == "OP_XRAY_VISION" then
+		if actor.xrayActive then
+			return false, "X-Ray Vision is already active this round!"
+		end
+		return true, nil
+	elseif productKey == "REVENGE_BOUNTY" then
+		for _, rival in ipairs(self:GetAlive()) do
+			if rival.id ~= actor.id and not rival.bountyActive then
+				return true, nil
+			end
+		end
+		return false, "All active rivals already carry a Bounty marker!"
+	end
+
+	return false, "Unknown combat power."
+end
+
 -- Called by MonetizationService when a Robux Developer Product (or Studio Test) succeeds!
 function TableMatchController:ApplyMonetizationPower(player: Player, productKey: string): boolean
-	if not self.active then
+	local allowed = self:CanUseMonetizationPower(player, productKey)
+	if not allowed then
 		return false
 	end
 	local actor = self:GetContestantByPlayer(player)
 	if not actor then
 		return false
 	end
+	local uid = player.UserId
 
 	if productKey == "EMERGENCY_REVIVE" then
-		if actor.hearts > 0 and not actor.eliminated then
+		local surv = self.pendingSurvivals[actor.id]
+		if actor.revivedOnce or not surv or surv.resolved or surv.kind ~= "REVIVE" then
 			return false
 		end
+		actor.revivedOnce = true
 		actor.eliminated = false
 		actor.hearts = math.min(actor.maxHearts, 2)
 		actor.shield = true
-		actor.revivedOnce = true
-		if self.pendingSurvival and self.pendingSurvival.playerId == actor.id and self.pendingSurvival.kind == "REVIVE" then
-			self.pendingSurvival.choice = "SAVED"
-			self.pendingSurvival.resolved = true
-		end
+		surv.choice = "SAVED"
+		surv.resolved = true
 		self:BroadcastToast("⚡ " .. actor.name .. " USED DEFIB REVIVE (+2 HEARTS + SHIELD)!", Color3.fromRGB(34, 197, 94))
 		self:BroadcastFX({ kind = "REVIVE", seatIndex = actor.seatIndex })
 		self:SyncAllClients()
 		return true
 	elseif productKey == "PANIC_TITAN_SHIELD" then
-		actor.shield = true
-		if self.pendingSurvival and self.pendingSurvival.playerId == actor.id and self.pendingSurvival.kind == "PANIC" then
-			self.pendingSurvival.choice = "SAVED"
-			self.pendingSurvival.resolved = true
+		local surv = self.pendingSurvivals[actor.id]
+		if not surv or surv.resolved or surv.kind ~= "PANIC" then
+			return false
 		end
+		actor.shield = true
+		surv.choice = "SAVED"
+		surv.resolved = true
 		self:BroadcastToast("🛡 " .. actor.name .. " DEPLOYED INSTANT TITAN SHIELD!", Color3.fromRGB(56, 189, 248))
+		self:BroadcastFX({ kind = "SHIELD_BLOCK", seatIndex = actor.seatIndex })
 		self:SyncAllClients()
 		return true
 	elseif productKey == "PANIC_UNO_REFLECT" then
-		actor.reflector = true
-		if self.pendingSurvival and self.pendingSurvival.playerId == actor.id and self.pendingSurvival.kind == "PANIC" then
-			self.pendingSurvival.choice = "SAVED"
-			self.pendingSurvival.resolved = true
+		local surv = self.pendingSurvivals[actor.id]
+		if not surv or surv.resolved or surv.kind ~= "PANIC" or not surv.canReflect then
+			return false
 		end
+		actor.reflector = true
+		surv.choice = "SAVED"
+		surv.resolved = true
 		self:BroadcastToast("🧲 " .. actor.name .. " ARMED INSTANT UNO REFLECTOR!", Color3.fromRGB(244, 63, 94))
 		self:SyncAllClients()
 		return true
 	elseif productKey == "OP_PERFECT_21" then
-		if actor.eliminated then
-			return false
-		end
+		self.roundOpUsedByUser[uid] = (self.roundOpUsedByUser[uid] or 0) + 1
+		self.matchPerfect21ByUser[uid] = (self.matchPerfect21ByUser[uid] or 0) + 1
 		actor.cells = { 10, 11 }
 		actor.locked = true
 		actor.overloaded = false
 		actor.overcharge2X = true
 		if self.pendingAction and self.pendingAction.actorId == actor.id and self.pendingAction.kind == "CHARGE_TURN" then
-			self.pendingAction.result = { action = "LOCK" }
+			self.pendingAction.result = { type = "LOCK" }
 			self.pendingAction.resolved = true
 		end
 		self:BroadcastToast("👑 " .. actor.name .. " ACTIVATED PERFECT 21 OVERDRIVE (+2X ZAP)!", Color3.fromRGB(234, 179, 8))
 		self:SyncAllClients()
 		return true
 	elseif productKey == "OP_XRAY_VISION" then
-		if actor.eliminated then
-			return false
-		end
+		self.roundOpUsedByUser[uid] = (self.roundOpUsedByUser[uid] or 0) + 1
 		actor.xrayActive = true
 		self:BroadcastToast("👁️ " .. actor.name .. " ACTIVATED FULL X-RAY VISION!", Color3.fromRGB(56, 189, 248))
 		self:SyncAllClients()
 		return true
 	elseif productKey == "OP_EMP_NUKE" then
-		if actor.eliminated then
-			return false
-		end
+		self.roundEmpCount += 1
+		self.roundOpUsedByUser[uid] = (self.roundOpUsedByUser[uid] or 0) + 1
 		self:BroadcastToast("💥 " .. actor.name .. " LAUNCHED ORBITAL EMP TABLE NUKE (-1 HEART ALL RIVALS)!", Color3.fromRGB(239, 68, 68))
 		self:BroadcastFX({ kind = "EMP_NUKE", shooterSeat = actor.seatIndex })
+		local fatalRivals: { SeatContestant } = {}
 		for _, rival in ipairs(self:GetAlive()) do
 			if rival.id ~= actor.id then
 				if rival.shield then
 					rival.shield = false
+					self:BroadcastFX({ kind = "SHIELD_BLOCK", seatIndex = rival.seatIndex })
 				else
 					rival.hearts = math.max(0, rival.hearts - 1)
 					if rival.hearts <= 0 then
-						rival.eliminated = true
-						if rival.player then
-							PlayerDataService.AddVolts(player, GameConfig.VOLTS_PER_ELIMINATION, MonetizationService.HasGamepass(player, "VIP_HIGH_VOLTAGE"))
-						end
+						table.insert(fatalRivals, rival)
 					end
 				end
+			end
+		end
+		-- Honor 8s Second-Chance Defib Revive concurrently for all fatal human EMP victims (GL-MON-02)
+		for _, victim in ipairs(fatalRivals) do
+			if victim.isBot or victim.revivedOnce then
+				self:ResolveFatalHit(victim, actor)
+			else
+				task.spawn(function()
+					self:ResolveFatalHit(victim, actor)
+				end)
 			end
 		end
 		self:SyncAllClients()
 		return true
 	elseif productKey == "REVENGE_BOUNTY" then
-		-- Paint a crimson +75 Volts Bounty marker on the healthiest rival at the table!
 		local bestTarget: SeatContestant? = nil
 		for _, rival in ipairs(self:GetAlive()) do
 			if rival.id ~= actor.id and not rival.bountyActive then
@@ -538,6 +874,7 @@ function TableMatchController:ApplyMonetizationPower(player: Player, productKey:
 		if not bestTarget then
 			return false
 		end
+		self.roundOpUsedByUser[uid] = (self.roundOpUsedByUser[uid] or 0) + 1
 		bestTarget.bountyActive = true
 		self:BroadcastToast(
 			string.format("🎯 %s PLACED A +%d VOLTS BOUNTY ON %s! ZAP THEM!", actor.name, GameConfig.BOUNTY_BONUS_VOLTS, bestTarget.name),
@@ -559,14 +896,16 @@ function TableMatchController:HandleClientAction(player: Player, payload: { [str
 
 	local actionType = payload.type
 	if actionType == "SKIP_PROMPT" then
-		if self.pendingSurvival and self.pendingSurvival.playerId == actor.id then
-			self.pendingSurvival.choice = "SKIP"
-			self.pendingSurvival.resolved = true
+		local surv = self.pendingSurvivals[actor.id]
+		if surv and not surv.resolved then
+			surv.choice = "SKIP"
+			surv.resolved = true
 		end
 		return
 	end
 
-	if actionType == "PREDICT_WINNER" and actor.eliminated and type(payload.targetId) == "string" then
+	-- Spectator Free Prediction: strictly locked before Showdown reveal (fixes SEC-06)
+	if actionType == "PREDICT_WINNER" and actor.eliminated and (self.phase == "POD_LOAD" or self.phase == "CHARGE_TURN") and not self.cellsRevealed and type(payload.targetId) == "string" and #payload.targetId <= 32 then
 		local picked = self:GetContestant(payload.targetId)
 		if picked and not picked.eliminated then
 			self.spectatorPredictions[actor.id] = picked.id
@@ -580,35 +919,68 @@ function TableMatchController:HandleClientAction(player: Player, payload: { [str
 		return
 	end
 
+	-- Quick-Taunt: strictly server-allowlisted preset lines only (fixes SEC-01 Roblox ToS compliance!)
 	if actionType == "QUICK_TAUNT" and type(payload.text) == "string" then
-		local txt = string.sub(payload.text, 1, 48)
-		self:BroadcastFX({ kind = "SPEECH", seatIndex = actor.seatIndex, name = actor.name, text = txt })
+		if not (GameConfig.ALLOWED_TAUNTS :: any)[payload.text] then
+			return
+		end
+		local now = os.clock()
+		local lastAt = self.tauntCooldownByUser[player.UserId] or 0
+		if now - lastAt < GameConfig.TAUNT_COOLDOWN_SEC then
+			return
+		end
+		self.tauntCooldownByUser[player.UserId] = now
+		self:BroadcastFX({ kind = "SPEECH", seatIndex = actor.seatIndex, name = actor.name, text = payload.text })
 		return
 	end
 
-	if actionType == "BUY_OP_POWER" and type(payload.productKey) == "string" then
-		MonetizationService.PromptProduct(player, payload.productKey)
+	-- Match-scoped OP / Survival product trigger (rejects global products to prevent scope mixing — SEC-07)
+	if actionType == "BUY_OP_POWER" and type(payload.productKey) == "string" and #payload.productKey <= 32 then
+		if not MonetizationService.IsGlobalProduct(payload.productKey) then
+			MonetizationService.PromptProduct(player, payload.productKey)
+		end
 		return
 	end
 
+	if actor.eliminated or actor.hearts <= 0 then
+		return
+	end
 	if not self.pendingAction or self.pendingAction.actorId ~= actor.id or self.pendingAction.resolved then
 		return
 	end
 
 	if self.pendingAction.kind == "CHARGE_TURN" then
-		if actionType == "CHARGE" or actionType == "LOCK" or actionType == "USE_GADGET" then
-			self.pendingAction.result = payload
+		if actionType == "CHARGE" or actionType == "LOCK" then
+			self.pendingAction.result = { type = actionType }
+			self.pendingAction.resolved = true
+		elseif actionType == "USE_GADGET" and actor.gadgetsUsedThisTurn < GameConfig.MAX_GADGETS_PER_TURN and isValidIntInRange(payload.gadgetIndex, 1, #actor.gadgets) then
+			local safeTarget: string? = if type(payload.targetId) == "string" and #payload.targetId <= 32 then payload.targetId else nil
+			self.pendingAction.result = { type = "USE_GADGET", gadgetIndex = payload.gadgetIndex, targetId = safeTarget }
 			self.pendingAction.resolved = true
 		end
 	elseif self.pendingAction.kind == "TURRET_AIM" then
-		if actionType == "FIRE_TARGET" or actionType == "DRAIN_CORE" or actionType == "USE_GADGET" then
-			self.pendingAction.result = payload
+		if actionType == "DRAIN_CORE" and not self.drainCoreUsed then
+			self.pendingAction.result = { type = "DRAIN_CORE" }
+			self.pendingAction.resolved = true
+		elseif actionType == "FIRE_TARGET" then
+			local safeTarget: string? = if type(payload.targetId) == "string" and #payload.targetId <= 32 then payload.targetId else nil
+			self.pendingAction.result = { type = "FIRE_TARGET", targetId = safeTarget }
+			self.pendingAction.resolved = true
+		elseif actionType == "USE_GADGET" and actor.gadgetsUsedThisTurn < GameConfig.MAX_GADGETS_PER_TURN and isValidIntInRange(payload.gadgetIndex, 1, #actor.gadgets) then
+			local safeTarget: string? = if type(payload.targetId) == "string" and #payload.targetId <= 32 then payload.targetId else nil
+			self.pendingAction.result = { type = "USE_GADGET", gadgetIndex = payload.gadgetIndex, targetId = safeTarget }
 			self.pendingAction.resolved = true
 		end
 	end
 end
 
 function TableMatchController:UseGadget(actor: SeatContestant, gadgetIndex: number, targetId: string?): boolean
+	if actor.eliminated or actor.hearts <= 0 then
+		return false
+	end
+	if not isValidIntInRange(gadgetIndex, 1, #actor.gadgets) then
+		return false
+	end
 	if actor.gadgetsUsedThisTurn >= GameConfig.MAX_GADGETS_PER_TURN then
 		return false
 	end
@@ -635,10 +1007,11 @@ function TableMatchController:UseGadget(actor: SeatContestant, gadgetIndex: numb
 
 	local target: SeatContestant? = nil
 	if meta.requiresTarget then
-		if targetId then
+		if targetId and targetId ~= actor.id then
 			target = self:GetContestant(targetId)
 		end
-		if not target then
+		if not target or target.id == actor.id then
+			target = nil
 			for _, candidate in ipairs(self:GetAlive()) do
 				if candidate.id ~= actor.id then
 					if gId == "SHOCK_CLAMPS" and not candidate.clamped and not candidate.overloaded then
@@ -651,7 +1024,7 @@ function TableMatchController:UseGadget(actor: SeatContestant, gadgetIndex: numb
 				end
 			end
 		end
-		if not target or target.eliminated then
+		if not target or target.eliminated or target.id == actor.id then
 			return false
 		end
 		if gId == "SHOCK_CLAMPS" and (target.clamped or target.overloaded) then
@@ -715,36 +1088,54 @@ function TableMatchController:UseGadget(actor: SeatContestant, gadgetIndex: numb
 end
 
 function TableMatchController:FireTurret(shooter: SeatContestant, target: SeatContestant, isDrainCore: boolean): string
+	self.firingTurret = true
 	self:EnsurePodsLoaded()
 
 	-- Check Uno Reflector before firing!
 	local finalTarget = target
+	local reflected = false
+	local beamColor = shooter.equippedBeamColor
 	if not isDrainCore and target.id ~= shooter.id and target.reflector then
 		target.reflector = false
 		finalTarget = shooter
-		self:BroadcastToast("🧲 UNO REFLECTOR! " .. target.name .. " bounced the beam back at " .. shooter.name .. "!", Color3.fromRGB(244, 63, 94))
+		reflected = true
+		beamColor = Color3.fromRGB(244, 63, 94)
+		self:BroadcastToast("🧲 UNO REFLECTOR! " .. target.name .. " bounced the beam 180° back at " .. shooter.name .. "!", Color3.fromRGB(244, 63, 94))
+		self:BroadcastFX({ kind = "UNO_REFLECT", fromSeat = target.seatIndex, seatIndex = shooter.seatIndex })
 	end
 
-	self:AimTurretAtSeat(finalTarget.seatIndex)
-	self:BroadcastFX({ kind = "AIM", seatIndex = finalTarget.seatIndex })
+	self:AimTurretAtSeat(finalTarget.seatIndex, beamColor)
+	self:BroadcastFX({ kind = "AIM", shooterSeat = shooter.seatIndex, seatIndex = finalTarget.seatIndex })
 	if finalTarget.isBot then
-		BotBrain.Speak(finalTarget.botRig, "cower")
+		BotBrain.Speak(finalTarget.botRig, if finalTarget.isBoss then "boss" else "cower")
 	end
 
 	-- Panic Survival Robux Prompt: if human is unshielded & at 1 Heart (or Overloaded), give 5s impulse shield/reflect chance!
-	if not finalTarget.isBot and not finalTarget.shield and (finalTarget.hearts <= 1 or finalTarget.overloaded) then
+	if not finalTarget.isBot and not finalTarget.shield and not finalTarget.eliminated and (finalTarget.hearts <= 1 or finalTarget.overloaded) then
 		local canReflect = (finalTarget.id ~= shooter.id and not isDrainCore)
 		self:RunSurvivalPrompt(finalTarget, "PANIC", canReflect)
-		-- Re-check Uno Reflector if they just bought PANIC_UNO_REFLECT!
 		if canReflect and finalTarget.reflector then
+			local reflectorSeat = finalTarget.seatIndex
 			finalTarget.reflector = false
 			finalTarget = shooter
-			self:AimTurretAtSeat(finalTarget.seatIndex)
-			self:BroadcastToast("🧲 INSTANT REFLECT! Beam spins back at " .. shooter.name .. "!", Color3.fromRGB(244, 63, 94))
+			reflected = true
+			beamColor = Color3.fromRGB(244, 63, 94)
+			self:AimTurretAtSeat(finalTarget.seatIndex, beamColor)
+			self:BroadcastToast("🧲 INSTANT REFLECT! Beam spins 180° back at " .. shooter.name .. "!", Color3.fromRGB(244, 63, 94))
+			self:BroadcastFX({ kind = "UNO_REFLECT", fromSeat = reflectorSeat, seatIndex = finalTarget.seatIndex })
 		end
 	else
-		task.wait(1.0)
+		task.wait(0.65)
 	end
+
+	-- Dramatic 0.55s Anticipation Pause before Plasma Pod discharges!
+	self:BroadcastFX({
+		kind = "ANTICIPATION",
+		shooterSeat = shooter.seatIndex,
+		seatIndex = finalTarget.seatIndex,
+		duration = GameConfig.ANTICIPATION_PAUSE_SEC,
+	})
+	task.wait(GameConfig.ANTICIPATION_PAUSE_SEC)
 
 	local pod = table.remove(self.pods, 1) :: string
 	for _, c in ipairs(self.contestants) do
@@ -756,16 +1147,20 @@ function TableMatchController:FireTurret(shooter: SeatContestant, target: SeatCo
 
 	if pod == "LIVE" then
 		self.turretBonusDmg = 0
-		if finalTarget.shield then
+		if finalTarget.eliminated then
+			-- Target disconnected during countdown: safely skip damage
+		elseif finalTarget.shield then
 			finalTarget.shield = false
 			self:BroadcastFX({ kind = "SHIELD_BLOCK", seatIndex = finalTarget.seatIndex })
 			self:BroadcastToast("🛡 SHIELD BLOCKED THE LIVE SURGE on " .. finalTarget.name .. "!", Color3.fromRGB(34, 197, 94))
 		else
 			finalTarget.hearts = math.max(0, finalTarget.hearts - dmg)
-			self:BroadcastFX({ kind = "LIVE_ZAP", seatIndex = finalTarget.seatIndex, damage = dmg })
+			local fxKind = if reflected then "UNO_REFLECT" else "LIVE_ZAP"
+			self:BroadcastFX({ kind = fxKind, seatIndex = finalTarget.seatIndex, damage = dmg })
 			self:BroadcastToast(string.format("⚡ LIVE SURGE! %s -%d HEART!", finalTarget.name, dmg), Color3.fromRGB(239, 68, 68))
 
-			-- Council v2.0 Modifier: CHAIN SPARK (35% chance to arc -1 Heart splash to an unshielded neighbor!)
+			-- Council Modifier: CHAIN SPARK (35% chance to arc -1 Heart splash to an unshielded neighbor!)
+			local splashVictim: SeatContestant? = nil
 			if self.modifierId == "CHAIN_SPARK" and math.random() < 0.35 then
 				local neighbors: { SeatContestant } = {}
 				for _, nb in ipairs(self:GetAlive()) do
@@ -776,34 +1171,33 @@ function TableMatchController:FireTurret(shooter: SeatContestant, target: SeatCo
 				if #neighbors > 0 then
 					local splash = neighbors[math.random(1, #neighbors)]
 					splash.hearts = math.max(0, splash.hearts - 1)
-					if splash.hearts <= 0 then
-						splash.eliminated = true
-					end
+					self:BroadcastFX({ kind = "LIVE_ZAP", seatIndex = splash.seatIndex, damage = 1 })
 					self:BroadcastToast("⚡ CHAIN SPARK! Stray arc clipped " .. splash.name .. " (-1 Heart)!", Color3.fromRGB(249, 115, 22))
+					if splash.hearts <= 0 then
+						splashVictim = splash
+					end
 				end
 			end
 
-			if finalTarget.hearts <= 0 then
-				-- Second-Chance Defib Revive Window for Human Players!
-				local revived = false
-				if not finalTarget.isBot and not finalTarget.revivedOnce then
-					revived = self:RunSurvivalPrompt(finalTarget, "REVIVE", false)
+			-- Resolve simultaneous fatal hits concurrently so neither victim waits on the other (fixes CONC-04)
+			local killer: SeatContestant? = if reflected then target else shooter
+			local primaryFatal = (finalTarget.hearts <= 0 and not finalTarget.eliminated)
+			local splashFatal = (splashVictim ~= nil and splashVictim.hearts <= 0 and not splashVictim.eliminated)
+			if primaryFatal and splashFatal and splashVictim then
+				task.spawn(function()
+					self:ResolveFatalHit(finalTarget, killer)
+				end)
+				task.spawn(function()
+					self:ResolveFatalHit(splashVictim, shooter)
+				end)
+				task.wait(0.15)
+				self:WaitForActiveRevives()
+			else
+				if primaryFatal then
+					self:ResolveFatalHit(finalTarget, killer)
 				end
-				if not revived and finalTarget.hearts <= 0 then
-					finalTarget.eliminated = true
-					self:BroadcastToast("💀 " .. finalTarget.name .. " WAS ELIMINATED!", Color3.fromRGB(239, 68, 68))
-					if shooter.player and shooter.id ~= finalTarget.id then
-						local bonus = if finalTarget.bountyActive then GameConfig.BOUNTY_BONUS_VOLTS else 0
-						if finalTarget.bountyActive then
-							finalTarget.bountyActive = false
-							self:BroadcastToast("🎯 BOUNTY CLAIMED! " .. shooter.name .. " collected +" .. tostring(bonus) .. " Bonus Volts!", Color3.fromRGB(250, 204, 21))
-						end
-						PlayerDataService.AddVolts(
-							shooter.player,
-							GameConfig.VOLTS_PER_ELIMINATION + bonus,
-							MonetizationService.HasGamepass(shooter.player, "VIP_HIGH_VOLTAGE")
-						)
-					end
+				if splashFatal and splashVictim then
+					self:ResolveFatalHit(splashVictim, shooter)
 				end
 			end
 		end
@@ -814,14 +1208,16 @@ function TableMatchController:FireTurret(shooter: SeatContestant, target: SeatCo
 		self:BroadcastFX({ kind = "DUD_CLICK", seatIndex = finalTarget.seatIndex })
 		self:BroadcastToast("💨 DUD POD! " .. finalTarget.name .. " stays charged!", Color3.fromRGB(56, 189, 248))
 		if finalTarget.isBot then
-			BotBrain.Speak(finalTarget.botRig, "celebrate")
+			BotBrain.Speak(finalTarget.botRig, if finalTarget.isBoss then "boss" else "celebrate")
 		end
 	end
 
 	self.arena.laserBeam.Enabled = false
+	self.arena.laserBeam.Attachment1 = nil
+	self.firingTurret = false
 	self:EnsurePodsLoaded()
 	self:SyncAllClients()
-	task.wait(1.1)
+	task.wait(1.0)
 	return pod
 end
 
@@ -834,9 +1230,9 @@ function TableMatchController:WaitForTurnInput(actor: SeatContestant, kind: stri
 	}
 	self:SyncAllClients()
 
-	local deadline = os.clock() + timeoutSec
+	local deadline = os.clock() + math.max(0.2, timeoutSec)
 	while self.active and self.pendingAction and not self.pendingAction.resolved and os.clock() < deadline do
-		if actor.player and not actor.player.Parent then
+		if actor.eliminated or (actor.player and not actor.player.Parent) then
 			break
 		end
 		task.wait(0.1)
@@ -857,8 +1253,12 @@ function TableMatchController:RunRound()
 	self.turretBonusDmg = 0
 	self.drainCoreUsed = false
 	self.cowardCheckUsed = false
+	self.roundEmpCount = 0
+	self.roundOpUsedByUser = {}
 	self.spectatorPredictions = {}
-	if self.round <= 1 then
+	if self.overtimeTriggered then
+		self.modifierId = "DOUBLE_SURGE"
+	elseif self.round <= 1 then
 		self.modifierId = "STANDARD"
 	else
 		self.modifierId = GameConfig.MODIFIER_ORDER[math.random(1, #GameConfig.MODIFIER_ORDER)]
@@ -884,7 +1284,6 @@ function TableMatchController:RunRound()
 					table.insert(c.gadgets, GadgetCatalog.PickRandom())
 				end
 			end
-			-- Deal 2 starter Energy Cells (cells[1] is hidden Base Cell!)
 			local c1 = drawCell(false)
 			local c2 = drawCell(false)
 			table.insert(c.cells, c1)
@@ -897,13 +1296,18 @@ function TableMatchController:RunRound()
 
 	local live, dud = self:GetPodCounts()
 	local podText = if self.modifierId == "BLACKOUT_CORE" then "?? LIVE · ?? DUD (BLACKOUT!)" else string.format("%d LIVE · %d DUD", live, dud)
-	self:BroadcastToast(string.format("⚡ R%d [%s] — %s", self.round, modMeta.name, podText), modMeta.color)
+	local roundPrefix = if self.overtimeTriggered then "👑 BOSS FINALE" else ("⚡ R" .. tostring(self.round))
+	self:BroadcastToast(string.format("%s [%s] — %s", roundPrefix, modMeta.name, podText), modMeta.color)
+	if self.modifierId ~= "STANDARD" then
+		self:BroadcastFX({ kind = "MODIFIER_ALERT", modifierId = self.modifierId })
+	end
 	self:SyncAllClients()
-	task.wait(1.6)
+	task.wait(1.5)
 
 	-- CHARGE PHASE: Each alive contestant takes turns Charging or Locking In
 	self.phase = "CHARGE_TURN"
 	for idx, c in ipairs(self.contestants) do
+		self:WaitForActiveRevives()
 		if not self.active or #self:GetAlive() <= 1 or not self:HasAliveHuman() then
 			return
 		end
@@ -918,17 +1322,24 @@ function TableMatchController:RunRound()
 			c.locked = true
 			self:BroadcastToast("⛓ " .. c.name .. " is SHOCK-CLAMPED (turn skipped)!", Color3.fromRGB(249, 115, 22))
 			self:SyncAllClients()
-			task.wait(0.9)
+			task.wait(0.85)
 			continue
 		end
 
+		-- Turn-level anti-stall deadline prevents infinite gadget-spam griefing (fixes SEC-05)
+		local turnDeadline = os.clock() + GameConfig.TURN_TIME_SEC
 		while self.active and not c.eliminated and not c.locked and not c.overloaded do
+			self:WaitForActiveRevives()
 			if #self:GetAlive() <= 1 or not self:HasAliveHuman() then
 				return
 			end
 			local action: { [string]: any }
 			if c.isBot then
-				task.wait(0.95)
+				local curCharge = sumCells(c.cells)
+				task.wait(BotBrain.GetThinkDelay("CHARGE", c.personality, curCharge, c.hearts))
+				if not self.active or c.eliminated then
+					break
+				end
 				local liveN, dudN = self:GetPodCounts()
 				local liveP = if (liveN + dudN) > 0 then liveN / (liveN + dudN) else 0.5
 				local canSteal, canClamp = false, false
@@ -942,34 +1353,51 @@ function TableMatchController:RunRound()
 						end
 					end
 				end
+				-- Pass empty gadgets once bot hits MAX_GADGETS_PER_TURN (fixes CONC-01 infinite deadlock!)
+				local botGadgets = if c.gadgetsUsedThisTurn < GameConfig.MAX_GADGETS_PER_TURN then c.gadgets else {}
 				local move, gIdx = BotBrain.DecideChargeMove(
-					sumCells(c.cells),
+					curCharge,
 					c.hearts,
 					c.shield,
 					c.reflector,
 					c.knownPod,
 					liveP,
-					c.gadgets,
+					botGadgets,
 					#self:GetAlive(),
 					canSteal,
-					canClamp
+					canClamp,
+					c.personality,
+					self.modifierId
 				)
 				if move == "GADGET" and gIdx then
 					action = { type = "USE_GADGET", gadgetIndex = gIdx }
 				elseif move == "CHARGE" then
-					BotBrain.Speak(c.botRig, "charge")
+					BotBrain.Speak(c.botRig, if c.isBoss then "boss" else "charge")
 					action = { type = "CHARGE" }
 				else
-					BotBrain.Speak(c.botRig, "lock")
+					BotBrain.Speak(c.botRig, if c.isBoss then "boss" else "lock")
 					action = { type = "LOCK" }
 				end
 			else
-				action = self:WaitForTurnInput(c, "CHARGE_TURN", GameConfig.TURN_TIME_SEC)
+				local remSec = turnDeadline - os.clock()
+				if remSec <= 0 then
+					action = { type = "LOCK" }
+				else
+					action = self:WaitForTurnInput(c, "CHARGE_TURN", remSec)
+				end
 			end
 
 			if action.type == "USE_GADGET" and type(action.gadgetIndex) == "number" then
-				self:UseGadget(c, action.gadgetIndex, action.targetId)
+				local used = self:UseGadget(c, action.gadgetIndex, action.targetId)
+				if used then
+					turnDeadline = math.min(turnDeadline + 3.0, os.clock() + GameConfig.TURN_TIME_SEC)
+				elseif c.isBot then
+					-- Safety breaker: if a bot's chosen gadget cannot fire, lock cleanly rather than looping
+					c.locked = true
+					self:SyncAllClients()
+				end
 			elseif action.type == "CHARGE" then
+				turnDeadline = os.clock() + GameConfig.TURN_TIME_SEC
 				local superMult = if self.modifierId == "SUPER_STORM" then 3.0 else 1.0
 				local val, isSuper = drawCell(true, superMult)
 				if isSuper then
@@ -987,6 +1415,7 @@ function TableMatchController:RunRound()
 						c.overloaded = true
 						self.phase = "OVERLOAD_ZAP"
 						self:BroadcastToast(string.format("💥 OVERLOAD (%d GW)! Turret locks on %s!", total, c.name), Color3.fromRGB(239, 68, 68))
+						self:BroadcastFX({ kind = "OVERLOAD", seatIndex = c.seatIndex })
 						self:SyncAllClients()
 						self:FireTurret(c, c, true)
 						self.phase = "CHARGE_TURN"
@@ -1001,6 +1430,7 @@ function TableMatchController:RunRound()
 	end
 
 	-- SHOWDOWN: Reveal all hidden Base Cells & Crown Turret Controller!
+	self:WaitForActiveRevives()
 	self.cellsRevealed = true
 	self:SyncAllClients()
 	if #self:GetAlive() <= 1 or not self:HasAliveHuman() then
@@ -1015,7 +1445,7 @@ function TableMatchController:RunRound()
 	end
 	if #eligible == 0 then
 		self:BroadcastToast("Everyone overloaded! Turret resetting...", Color3.fromRGB(249, 115, 22))
-		task.wait(1.4)
+		task.wait(1.3)
 		return
 	end
 
@@ -1032,16 +1462,36 @@ function TableMatchController:RunRound()
 
 	local winner = tied[math.random(1, #tied)]
 	if #tied > 1 then
-		-- Extra Combat: Tiebreaker voltage spark on losing tied contenders if next pod is LIVE
+		-- Extra Combat: Independent 50% Tiebreaker Voltage Spark (no pod-peek info leak, concurrent Revives — CONC-04!)
 		self:BroadcastToast(string.format("⚔ TIE AT %d GW! %s claims Turret Control!", best, winner.name), Color3.fromRGB(234, 179, 8))
-		if self.pods[1] == "LIVE" then
+		if math.random() < 0.5 then
+			local tieFatals: { SeatContestant } = {}
 			for _, other in ipairs(tied) do
-				if other.id ~= winner.id and not other.shield then
-					other.hearts = math.max(0, other.hearts - 1)
-					if other.hearts <= 0 then
-						other.eliminated = true
+				if other.id ~= winner.id then
+					if other.shield then
+						other.shield = false
+						self:BroadcastFX({ kind = "SHIELD_BLOCK", seatIndex = other.seatIndex })
+					else
+						other.hearts = math.max(0, other.hearts - 1)
+						self:BroadcastFX({ kind = "LIVE_ZAP", seatIndex = other.seatIndex, damage = 1 })
+						if other.hearts <= 0 then
+							table.insert(tieFatals, other)
+						end
 					end
 				end
+			end
+			for _, victim in ipairs(tieFatals) do
+				if victim.isBot or victim.revivedOnce then
+					self:ResolveFatalHit(victim, winner)
+				else
+					task.spawn(function()
+						self:ResolveFatalHit(victim, winner)
+					end)
+				end
+			end
+			if #tieFatals > 0 then
+				task.wait(0.15)
+				self:WaitForActiveRevives()
 			end
 		end
 	else
@@ -1067,57 +1517,88 @@ function TableMatchController:RunRound()
 		end
 	end
 
+	if #self:GetAlive() <= 1 or not self:HasAliveHuman() then
+		return
+	end
+
 	self.phase = "TURRET_AIM"
 	self.turretControllerId = winner.id
 	winner.gadgetsUsedThisTurn = 0
 	self:SyncAllClients()
-	task.wait(0.8)
+	task.wait(0.75)
 
-	-- Turret Controller Firing Loop (supports Drain Core Extra-Shot Gamble!)
+	-- Turret Controller Firing Loop (bounded aim deadline prevents gadget-spam stall — SEC-05)
+	local aimDeadline = os.clock() + GameConfig.TURRET_AIM_TIME_SEC
 	while self.active and not winner.eliminated and #self:GetAlive() > 1 and self:HasAliveHuman() do
+		self:WaitForActiveRevives()
+		if #self:GetAlive() <= 1 or not self:HasAliveHuman() then
+			break
+		end
 		local action: { [string]: any }
 		if winner.isBot then
-			task.wait(1.0)
+			task.wait(BotBrain.GetThinkDelay("AIM", winner.personality, sumCells(winner.cells), winner.hearts))
+			if not self.active or winner.eliminated then
+				break
+			end
 			local liveN, dudN = self:GetPodCounts()
 			local dudP = if (liveN + dudN) > 0 then dudN / (liveN + dudN) else 0.5
-			local move, gIdx = BotBrain.DecideTurretMove(winner.knownPod, dudP, not self.drainCoreUsed, winner.overcharge2X, winner.gadgets)
+			local botGadgets = if winner.gadgetsUsedThisTurn < GameConfig.MAX_GADGETS_PER_TURN then winner.gadgets else {}
+			local move, gIdx = BotBrain.DecideTurretMove(
+				winner.knownPod,
+				dudP,
+				not self.drainCoreUsed,
+				winner.overcharge2X,
+				botGadgets,
+				winner.personality,
+				self.modifierId
+			)
 			if move == "GADGET" and gIdx then
 				action = { type = "USE_GADGET", gadgetIndex = gIdx }
 			elseif move == "DRAIN_CORE" then
-				BotBrain.Speak(winner.botRig, "taunt")
+				BotBrain.Speak(winner.botRig, if winner.isBoss then "boss" else "taunt")
 				action = { type = "DRAIN_CORE" }
 			else
-				BotBrain.Speak(winner.botRig, "taunt")
+				BotBrain.Speak(winner.botRig, if winner.isBoss then "boss" else "taunt")
 				local foes: { SeatContestant } = {}
 				for _, f in ipairs(self:GetAlive()) do
 					if f.id ~= winner.id then
 						table.insert(foes, f)
 					end
 				end
-				table.sort(foes, function(a, b)
-					local sa = (if a.reflector then -10 else 0) + (if a.shield then -3 else 0) + (5 - a.hearts) * 2
-					local sb = (if b.reflector then -10 else 0) + (if b.shield then -3 else 0) + (5 - b.hearts) * 2
-					return sa > sb
-				end)
-				action = { type = "FIRE_TARGET", targetId = foes[1].id }
+				local chosenId = BotBrain.ChooseTurretTarget(foes, winner.personality)
+				action = { type = "FIRE_TARGET", targetId = chosenId }
 			end
 		else
-			action = self:WaitForTurnInput(winner, "TURRET_AIM", GameConfig.TURRET_AIM_TIME_SEC)
+			local remAim = aimDeadline - os.clock()
+			if remAim <= 0 then
+				action = { type = "FIRE_TARGET" }
+			else
+				action = self:WaitForTurnInput(winner, "TURRET_AIM", remAim)
+			end
 		end
 
 		if action.type == "USE_GADGET" and type(action.gadgetIndex) == "number" then
-			self:UseGadget(winner, action.gadgetIndex, action.targetId)
-		elseif action.type == "DRAIN_CORE" and not self.drainCoreUsed then
+			local used = self:UseGadget(winner, action.gadgetIndex, action.targetId)
+			if used then
+				aimDeadline = math.min(aimDeadline + 3.0, os.clock() + GameConfig.TURRET_AIM_TIME_SEC)
+			elseif winner.isBot then
+				-- Safety breaker for bot gadget failure: proceed straight to rival shot
+				action = { type = "FIRE_TARGET" }
+			end
+		end
+
+		if action.type == "DRAIN_CORE" and not self.drainCoreUsed then
 			self.drainCoreUsed = true
 			self:BroadcastToast("🔋 " .. winner.name .. " DRAINS THE CORE COIL FOR AN EXTRA SHOT!", Color3.fromRGB(234, 179, 8))
 			local pod = self:FireTurret(winner, winner, true)
 			if pod == "DUD" and not winner.eliminated then
 				self.turretBonusDmg += 1
+				aimDeadline = os.clock() + GameConfig.TURRET_AIM_TIME_SEC
 				self:BroadcastToast("🔥 DUD DRAIN! " .. winner.name .. " EARNED AN EXTRA SHOT (+1 DMG)!", Color3.fromRGB(34, 197, 94))
 			else
 				break
 			end
-		else
+		elseif action.type ~= "USE_GADGET" then
 			local tgt: SeatContestant? = if type(action.targetId) == "string" then self:GetContestant(action.targetId) else nil
 			if not tgt or tgt.eliminated or tgt.id == winner.id then
 				for _, f in ipairs(self:GetAlive()) do
@@ -1152,6 +1633,78 @@ function TableMatchController:RunRound()
 	end
 end
 
+function TableMatchController:SpawnOvertimeBoss(champ: SeatContestant)
+	self.phase = "BOSS_INTRO"
+	self.turretControllerId = nil
+
+	-- Pick first seat opposite champ that is NOT occupied by any human contestant (fixes CONC-03)
+	local preferredStart = ((champ.seatIndex + 2) % 6) + 1
+	local bossSeatIdx = preferredStart
+	for offset = 0, 5 do
+		local cand = ((preferredStart - 1 + offset) % 6) + 1
+		local blockedByHuman = false
+		for _, c in ipairs(self.contestants) do
+			if c.seatIndex == cand and not c.isBot then
+				blockedByHuman = true
+				break
+			end
+		end
+		if not blockedByHuman then
+			bossSeatIdx = cand
+			break
+		end
+	end
+
+	for i = #self.contestants, 1, -1 do
+		if self.contestants[i].seatIndex == bossSeatIdx and self.contestants[i].isBot then
+			if self.contestants[i].botRig then
+				(self.contestants[i].botRig :: Model):Destroy()
+			end
+			table.remove(self.contestants, i)
+		end
+	end
+
+	local bossRig = BotBrain.SpawnBotRig("WARDEN OVERSEER", self.arena.seats[bossSeatIdx].seat, 4, true)
+	local boss: SeatContestant = {
+		id = "boss_warden",
+		name = "WARDEN OVERSEER",
+		seatIndex = bossSeatIdx,
+		isBot = true,
+		isBoss = true,
+		personality = "BOSS",
+		player = nil,
+		botRig = bossRig,
+		hearts = GameConfig.OVERTIME_BOSS_HEARTS,
+		maxHearts = GameConfig.OVERTIME_BOSS_HEARTS,
+		cells = {},
+		gadgets = { "SCANNER", "ENERGY_SHIELD" },
+		gadgetsUsedThisTurn = 0,
+		locked = false,
+		overloaded = false,
+		eliminated = false,
+		clamped = false,
+		shield = false,
+		reflector = false,
+		overcharge2X = false,
+		knownPod = nil,
+		xrayActive = false,
+		revivedOnce = true,
+		bountyActive = false,
+		chairSkinId = "SOLAR_VIP",
+		equippedBeamId = "GOLD_OVERDRIVE",
+		equippedBeamColor = Color3.fromRGB(250, 204, 21),
+	}
+	table.insert(self.contestants, boss)
+	BotBrain.Speak(bossRig, "boss")
+	self:BroadcastToast(
+		string.format("👑 OVERTIME BOSS! WARDEN OVERSEER ENTERS (+%d BONUS VOLTS)!", GameConfig.OVERTIME_BOSS_REWARD_VOLTS),
+		Color3.fromRGB(250, 204, 21)
+	)
+	self:BroadcastFX({ kind = "OVERTIME_BOSS", seatIndex = bossSeatIdx })
+	self:SyncAllClients()
+	task.wait(2.2)
+end
+
 function TableMatchController:StartMatch(humans: { Player }, totalSeats: number)
 	if self.active then
 		return
@@ -1159,21 +1712,41 @@ function TableMatchController:StartMatch(humans: { Player }, totalSeats: number)
 	self.active = true
 	self.round = 1
 	self.overtimeTriggered = false
+	self.firingTurret = false
 	self.contestants = {}
+	self.pendingSurvivals = {}
+	self.activeSurvivalPrompts = 0
+	self.roundEmpCount = 0
+	self.roundOpUsedByUser = {}
+	self.matchPerfect21ByUser = {}
+	self.tauntCooldownByUser = {}
+	for _, conn in ipairs(self.charAddedConns) do
+		conn:Disconnect()
+	end
+	self.charAddedConns = {}
+
+	if self.playerRemovingConn then
+		self.playerRemovingConn:Disconnect()
+	end
+	self.playerRemovingConn = Players.PlayerRemoving:Connect(function(leavingPlayer)
+		self:HandlePlayerRemoving(leavingPlayer)
+	end)
 
 	local seatCount = math.clamp(totalSeats, GameConfig.MIN_PLAYERS_PER_TABLE, GameConfig.MAX_PLAYERS_PER_TABLE)
+	local initialHumanCount = #humans
 	for i = 1, #humans do
 		local p = humans[i]
 		local isVip = MonetizationService.HasGamepass(p, "VIP_HIGH_VOLTAGE")
 		local hasStarterShield = MonetizationService.HasGamepass(p, "EXTRA_GADGET_SLOT")
 		local profile = PlayerDataService.GetProfile(p)
-		local chairSkinId = if isVip and profile.EquippedChair == "CYBER_BLUE" then "SOLAR_VIP" else profile.EquippedChair
 		local maxH = GameConfig.STARTING_HEARTS + (if isVip then GameConfig.VIP_BONUS_HEARTS else 0)
 		local entry: SeatContestant = {
 			id = "p_" .. tostring(p.UserId),
 			name = p.DisplayName,
 			seatIndex = i,
 			isBot = false,
+			isBoss = false,
+			personality = nil,
 			player = p,
 			botRig = nil,
 			hearts = maxH,
@@ -1192,22 +1765,36 @@ function TableMatchController:StartMatch(humans: { Player }, totalSeats: number)
 			xrayActive = false,
 			revivedOnce = false,
 			bountyActive = false,
-			chairSkinId = chairSkinId,
+			chairSkinId = profile.EquippedChair,
+			equippedBeamId = profile.EquippedBeam,
+			equippedBeamColor = getBeamColor(profile.EquippedBeam),
 		}
 		table.insert(self.contestants, entry)
-		self:SeatPlayer(p, self.arena.seats[i])
+		local assignedSeatRig = self.arena.seats[i]
+		self:SeatPlayer(p, assignedSeatRig)
+
+		-- Re-seat human automatically if they reset their character mid-match (fixes CONC-05)
+		local charConn = p.CharacterAdded:Connect(function()
+			task.wait(0.25)
+			if self.active and p.Parent then
+				self:SeatPlayer(p, assignedSeatRig)
+			end
+		end)
+		table.insert(self.charAddedConns, charConn)
 	end
 
-	-- Auto-backfill remaining seats with smart R15 AI Bots so matches ALWAYS launch fast!
+	-- Auto-backfill remaining seats with personality-driven R15 AI Bots so matches ALWAYS launch fast!
 	local botCounter = 1
 	for seatIdx = #humans + 1, seatCount do
 		local bName = BotBrain.PickName(botCounter)
-		local rig = BotBrain.SpawnBotRig(bName, self.arena.seats[seatIdx].seat, botCounter)
+		local rig = BotBrain.SpawnBotRig(bName, self.arena.seats[seatIdx].seat, botCounter, false)
 		table.insert(self.contestants, {
 			id = "bot_" .. tostring(seatIdx),
 			name = bName .. " [BOT]",
 			seatIndex = seatIdx,
 			isBot = true,
+			isBoss = false,
+			personality = BotBrain.PickPersonality(botCounter),
 			player = nil,
 			botRig = rig,
 			hearts = GameConfig.STARTING_HEARTS,
@@ -1227,6 +1814,8 @@ function TableMatchController:StartMatch(humans: { Player }, totalSeats: number)
 			revivedOnce = false,
 			bountyActive = false,
 			chairSkinId = "CYBER_BLUE",
+			equippedBeamId = "PLASMA_RED",
+			equippedBeamColor = Color3.fromRGB(239, 68, 68),
 		})
 		botCounter += 1
 	end
@@ -1234,6 +1823,7 @@ function TableMatchController:StartMatch(humans: { Player }, totalSeats: number)
 	task.spawn(function()
 		while self.active and #self:GetAlive() > 1 and self:HasAliveHuman() do
 			self:RunRound()
+			self:WaitForActiveRevives()
 			-- Reward surviving humans with free Volts every round
 			for _, c in ipairs(self:GetAlive()) do
 				if c.player and c.player.Parent then
@@ -1245,14 +1835,37 @@ function TableMatchController:StartMatch(humans: { Player }, totalSeats: number)
 				end
 			end
 			self.round += 1
-			task.wait(GameConfig.ROUND_INTERMISSION_SEC)
+
+			local aliveNow = self:GetAlive()
+			local sole = aliveNow[1]
+			local canTriggerBoss = GameConfig.ENABLE_OVERTIME_BOSS and not self.overtimeTriggered and initialHumanCount == 1 and #aliveNow == 1 and sole ~= nil and not sole.isBot and sole.hearts >= 2 and sole.player ~= nil and sole.player.Parent ~= nil
+			if canTriggerBoss then
+				self.overtimeTriggered = true
+				self:SpawnOvertimeBoss(sole)
+			elseif #aliveNow > 1 and self:HasAliveHuman() then
+				self.phase = "INTERMISSION"
+				self:SyncAllClients()
+				task.wait(GameConfig.ROUND_INTERMISSION_SEC)
+			end
 		end
 
+		self.phase = "MATCH_END"
+		self:WaitForActiveRevives()
 		local alive = self:GetAlive()
-		if #alive == 1 and alive[1].player then
+		if #alive == 1 and alive[1].player and alive[1].player.Parent then
 			local champ = alive[1]
-			PlayerDataService.RecordWin(champ.player :: Player, MonetizationService.HasGamepass(champ.player :: Player, "VIP_HIGH_VOLTAGE"))
-			self:BroadcastToast("🏆 " .. champ.name .. " WON THE VOLTAGE CIRCLE! (+120 VOLTS)", Color3.fromRGB(234, 179, 8))
+			local isVip = MonetizationService.HasGamepass(champ.player :: Player, "VIP_HIGH_VOLTAGE")
+			PlayerDataService.RecordWin(champ.player :: Player, isVip)
+			if self.overtimeTriggered then
+				PlayerDataService.AddVolts(champ.player :: Player, GameConfig.OVERTIME_BOSS_REWARD_VOLTS, isVip)
+				self:BroadcastToast(
+					string.format("👑 %s DEFEATED WARDEN OVERSEER! (+%d VOLTS)", champ.name, GameConfig.VOLTS_PER_WIN + GameConfig.OVERTIME_BOSS_REWARD_VOLTS),
+					Color3.fromRGB(250, 204, 21)
+				)
+			else
+				self:BroadcastToast("🏆 " .. champ.name .. " WON THE VOLTAGE CIRCLE! (+120 VOLTS)", Color3.fromRGB(234, 179, 8))
+			end
+			self:BroadcastFX({ kind = "VICTORY", seatIndex = champ.seatIndex })
 		else
 			self:BroadcastToast("⚡ MATCH COMPLETE — RETURNING TO LOBBY!", Color3.fromRGB(56, 189, 248))
 		end
@@ -1263,12 +1876,13 @@ function TableMatchController:StartMatch(humans: { Player }, totalSeats: number)
 			end
 		end
 
-		task.wait(3.2)
-		self.active = false
-		self.phase = "IDLE"
-		self:ReturnPlayersToLobby()
+		if self:HasConnectedHuman() then
+			task.wait(3.2)
+		end
+		local arenaId = self.arena.arenaId
+		self:ResetTable()
 		if self.onMatchFinished then
-			self.onMatchFinished(self.arena.arenaId)
+			self.onMatchFinished(arenaId)
 		end
 	end)
 end

@@ -1,73 +1,85 @@
-# ⚡ VOLTAGE CIRCLE — Roblox Multi-Table Survival Arena
+# ⚡ VOLTAGE CIRCLE — `v3.0 Gold Master` Roblox Multi-Table Survival Arena
 
-A **100% Roblox Terms-of-Use Compliant** adaptation of high-tension tabletop survival built specifically for **Roblox mechanics, 300+ CCU auto-matchmaking, and high-converting Robux monetization**.
+A **100% Roblox Terms-of-Use Compliant**, studio-hardened tabletop survival arena built specifically for **Roblox mechanics, 300+ CCU auto-matchmaking, mobile + PC + console playability, and fair deterministic Robux monetization**.
 
 ---
 
-## 1. Roblox Terms of Service & Community Standards Audit
+## 1. Roblox Terms of Service & Community Standards Lock
 
-Before writing a single line of Luau, we audited **Roblox Community Standards** and **Monetization Policies**:
+Audited and automatically verified across **21 prohibited patterns** (`tests/verify_roblox_project.py`) before every build:
 
-| Original Web Concept | Roblox ToS Verdict | How **VOLTAGE CIRCLE** Solves It (100% Safe) |
+| Concept | Roblox ToS Verdict | How **VOLTAGE CIRCLE** Solves It (100% Safe) |
 |---|---|---|
-| **Blackjack / Playing Cards / Casino Felt** | **BANNED** — Roblox prohibits *all* simulated gambling (Blackjack, Poker, Roulette, Slots) across *all* age ratings (even 17+, even with free chips). | **Reactor Charge (`0` to `21 GW`):** Sci-fi power-cell puzzle with a color-coded **Safe / Risky / Danger Meter** — zero cards, zero suits, zero betting. |
-| **Russian Roulette / Self-Shot Gun** | **BANNED** — Roblox strictly bans suicide/self-harm simulations, including pointing any gun at yourself even if stylized. | **Tesla Plasma Core + "Drain Core" Boost:** Players sit in neon containment chairs; the Turret Winner can **Zap a Rival** or **Drain the Core Coil** for an Extra Shot + 2X Voltage (feedback zaps a Heart Battery if Live). Zero firearms or self-harm! |
-| **Paid Random Items / Lootboxes** | **RESTRICTED** — Paid random mechanics require % odds tables & `PolicyService` regional blocking for minors. | **100% Deterministic Robux Powers & Revives:** Every Robux button grants an exact, guaranteed power (`Defib Revive`, `Titan Shield`, `Uno Reflect`, `Perfect 21`, `X-Ray Vision`, `EMP Table Nuke`). `PolicyService` is still integrated on join for future compliance. |
+| **Simulated Gambling / Playing Cards / Chips** | **BANNED** across all age ratings on Roblox. | **Reactor Charge (`0–21 GW`):** Pure sci-fi Energy Cell puzzle with a color-coded **Green / Yellow / Red Overload Risk Meter** — zero cards, zero suits, zero wagering (`0`-cost free Spectator Predictions). |
+| **Firearms / Self-Harm** | **BANNED** under Roblox Community Standards. | **Tesla Plasma Core + "Drain Core" Coil Boost:** Players sit in neon containment chairs; the Turret Controller can **Zap a Rival** or **Drain the Core Coil** for an Extra Shot + `+1 DMG` (LIVE feedback zaps a Heart Battery). Zero firearms or self-harm. |
+| **Paid Random Items / Mystery Crates** | **RESTRICTED** regionally for minors. | **100% Deterministic Robux Powers + F2P Volts Cosmetics Shop:** Every Robux button grants an exact, guaranteed power. `PolicyService` fail-closed attributes (`ArePaidRandomItemsRestricted`, `IsSubjectToChinaPolicies`) sync on join. |
+| **Unfiltered Custom Broadcasts** | **MODERATION RISK** if unfiltered. | **Server-Allowlisted Quick-Taunts (`GameConfig.ALLOWED_TAUNTS`):** Only pre-approved sci-fi preset barks with a `2.0s` anti-spam cooldown are broadcast. |
 
 ---
 
 ## 2. How to Open & Play in Roblox Studio (2 Ways)
 
-### Option A: 1-Click Open (Zero Setup Required!)
-1. Download/clone this repository.
-2. Double-click **`VoltageCircle.rbxlx`** to open it directly in **Roblox Studio**.
+### Option A: 1-Click Open (Zero Setup Required)
+1. Clone or download this repository.
+2. Double-click **[`VoltageCircle.rbxlx`](VoltageCircle.rbxlx)** to open directly in **Roblox Studio** (embeds all **14 `--!strict` Luau scripts**).
 3. Press **Play (F5)**!
-   - The server (`ArenaBuilder.luau`) automatically generates the **Neon Social Lobby**, **3 Glowing Auto-Matchmaking Queue Pads**, and **3 Multi-Table Voltage Arenas** right inside Workspace!
-   - All Robux OP Powers & Survival Revive popups work immediately in **Studio Test Mode** (`productId == 0`) so you can test the entire monetization flow right away!
+   - `ArenaBuilder.luau` procedurally constructs the **Neon Social Lobby**, **Elevated Spectator Sky-Bridge**, **3 Glowing Queue Pads**, and **3 Future-Lit Voltage Arenas** with pooled `ParticleEmitter`s and spatial Reactor Core audio.
+   - Unpublished `productId == 0` / `gamepassId == 0` items work **exclusively inside Roblox Studio (`RunService:IsStudio()`)** for instant monetization testing and are safely blocked on live servers until you configure your Creator Dashboard IDs.
 
 ### Option B: Sync with Rojo v7
 ```bash
 rojo serve default.project.json
 ```
-Connect the Rojo plugin in Roblox Studio to sync live edits from `src/`.
 
 ---
 
-## 3. High-Converting Robux Monetization Setup ("Stuck / About-to-Die" Triggers)
+## 3. Gold Master (`v3.0`) Architecture — 14 `--!strict` Luau Modules
 
-Once you publish the place on the Roblox Creator Dashboard, create these **Developer Products** and **Gamepasses**, then paste their numeric IDs into [`src/ReplicatedStorage/Shared/MonetizationConfig.luau`](src/ReplicatedStorage/Shared/MonetizationConfig.luau):
+### `ReplicatedStorage/Shared`
+- `GameConfig.luau` — Core `0–21 GW` tuning, 5 Round Modifiers, anti-churn OP caps (`1 EMP/round`, `2 Perfect 21/match`, `1 OP/round/player`), Overtime Boss (`WARDEN OVERSEER`), and `ALLOWED_TAUNTS`.
+- `GadgetCatalog.luau` — 8 F2P tactical gadgets (`SCANNER`, `POLARITY_FLIP`, `OVERCHARGE_2X`, `EJECT_POD`, `SHOCK_CLAMPS`, `ENERGY_SHIELD`, `UNO_REFLECTOR`, `STEAL_CLAW`), capped at 2 gadgets/turn.
+- `CosmeticCatalog.luau` — 5 Containment Chair Skins (`0–2,500 Volts`), 4 Tesla Laser Beam Skins (`0–1,100 Volts`), and 5 Win-Milestone Rank Tiers (`SPARK` -> `OVERLORD`).
+- `MonetizationConfig.luau` — 9 deterministic Developer Products + 3 Gamepasses (`0` random items).
+- `SoundCatalog.luau` — Centralized 15-cue 2D/3D spatial SFX manager with polyphony capping and `Debris:AddItem` zero-leak cleanup.
+- `Remotes.luau` — Typed `VoltageRemotes` folder bootstrapper.
 
-### Impulse Survival Prompts (Highest Conversion — Triggered Right When Players Are Stuck!)
-- **`EMERGENCY_REVIVE` (39 R$):** Pops up during an **8-second heartbeat countdown** when a player drops to `0 ❤️` — jumps them right back into their chair with `2 ❤️ + Energy Shield` for revenge! *(Every new player starts with 1 Free Revive Ticket so they experience it first!)*
-- **`PANIC_TITAN_SHIELD` (25 R$):** Pops up during a **5-second slow-mo warning** when targeted at `1 ❤️` or Overloaded `>21 GW` — blocks 100% of the blast!
-- **`PANIC_UNO_REFLECT` (49 R$):** Offered when targeted by a rival — bounces the lethal beam **180° straight back at the attacker**!
+### `ServerScriptService`
+- `Main.server.luau` — Server bootstrapper, 8 req/sec sliding-window rate limiter, strict payload sanitization, scoped product routing, and Volts Cosmetics Shop dispatch.
+- `ArenaBuilder.luau` — `Future` Lighting, `Atmosphere`, `BloomEffect`, `ColorCorrectionEffect`, `DepthOfFieldEffect`, `<= 1` shadow light per Arena, pooled `:Emit()` `ParticleEmitter` chairs/cores, dual-face overhead Arena scoreboards, GW-reactive `UpdateCoreIntensity`, and Spectator Sky-Bridge.
+- `PlayerDataService.luau` — Retry-hardened `UpdateAsync` persistence (`VoltageCircle_PlayerProfiles_v1`), outage save-guard, concurrent load coalescing, `200`-entry receipt ring buffer, parallel `BindToClose`, 7-day login streak (`100 -> 1,000 Volts` + Day-7 Free Revive Ticket), and `BuyOrEquipCosmetic`.
+- `MonetizationService.luau` — Idempotent `ProcessReceipt` with fallback ticket/Volts protection, pre-purchase eligibility gate, one-time `STARTER_PACK` enforcement, fail-closed `PolicyService` sync, and strict `RunService:IsStudio()` gating.
+- `MatchmakingService.luau` — Dual-layer 8s auto-matchmaking (`2P DUEL`, `4P CLASSIC`, `6P CHAOS`) with R15 Bot backfill, retry-hardened `MemoryStoreService` / `TeleportService:ReserveServer`, async overflow teleport, and `TeleportInitFailed` recovery.
+- `BotBrain.luau` — 3 distinct AI personalities (`CALCULATOR`, `DAREDEVIL`, `TRICKSTER`) plus the `WARDEN OVERSEER` Overtime Boss, modifier/bounty-aware heuristics, and humanized variable think delays (`0.72s–1.65s`).
+- `TableMatchController.luau` — Multi-table FSM with mid-round disconnect cleanup, `CharacterAdded` re-seating, anti-spoofing live survival windows, simultaneous-death concurrent 8s Defib Revive, anti-stall turn deadlines, `0.55s` Anticipation Pause, live Chair/Beam cosmetics, Overtime Boss Finale, and full idempotent `ResetTable()`.
 
-### OP Robux Powers (Always Accessible in the Match HUD)
-- **`OP_PERFECT_21` (35 R$):** Instantly locks your Reactor Gauge to an exact **`21 GW`** AND arms **`2X Voltage`**!
-- **`OP_XRAY_VISION` (29 R$):** Reveals the next **3 Plasma Pods (`LIVE` / `DUD`)** AND reveals every rival's hidden Base Cell!
-- **`OP_EMP_NUKE` (99 R$):** Calls an orbital EMP lightning storm that zaps **`-1 ❤️` off EVERY rival at the table**!
-
-### Permanent Gamepasses
-- **`VIP_HIGH_VOLTAGE` (299 R$):** `+1 Max Heart (4 ❤️)`, Golden Throne aura, `[VIP]` tag, `1.5x Volts`.
-- **`EXTRA_GADGET_SLOT` (199 R$):** Hold `5` gadgets + spawn every match with a free Round 1 Energy Shield.
-- **`POD_ODDS_TRACKER` (149 R$):** Always displays exact `% LIVE` probability on the HUD.
-
----
-
-## 4. Reaching & Holding 300+ Concurrent Players (CCU) Playbook
-
-1. **Zero Dead Lobbies (`MatchmakingService.luau`):**
-   - Each server hosts **3 concurrent Arenas (18 seated players + lobby spectators)**.
-   - Stepping on `2P DUEL`, `4P CLASSIC`, `6P CHAOS`, or tapping **`⚡ PLAY NOW`** launches within **8 seconds** and seamlessly fills open seats with smart R15 AI Bots (`BotBrain.luau`), while `MemoryStoreService` + `TeleportService:ReserveServer` scales overflow across servers.
-2. **5-Second Understandability (`ClientController.client.luau`):**
-   - Two giant buttons (**`⚡ CHARGE`** & **`🔒 LOCK IN`**) paired with a live color-coded **Green / Yellow / Red Overload Risk Meter** so mobile & young Roblox players understand the entire game on Turn 1.
-3. **D1 / D7 Retention Loops (`PlayerDataService.luau`):**
-   - Escalating **7-Day Login Streak Volts** (`100 -> 1,000 Volts` + free Day-7 Revive Ticket), persistent `leaderstats` (`Wins`, `Streak`, `Volts`), and fair F2P Volts earned every round keep F2P lobbies full so Robux buyers always have active tables!
+### `StarterPlayer/StarterPlayerScripts`
+- `ClientController.client.luau` — Exact viewport-normalized `HudRoot` + `UIScale` (`360px` phones -> `4K` monitors), `<= 2` primary Charge Turn controls, PC Keyboard + Console Gamepad bindings with `GuiService` modal focus, strict modal mutual exclusion, **Volts Cosmetics Shop (`🎨 SKINS`)**, 4-mode camera with Turret Focus Cuts, Hit-Stop FOV Punch, directional screen shake, pooled VFX bursts, and dynamic low-heart/countdown heartbeat audio.
 
 ---
 
-## Verification & Place Rebuild
+## 4. Fair, High-Converting Monetization Setup
+
+Paste your published Roblox Creator Dashboard IDs into [`src/ReplicatedStorage/Shared/MonetizationConfig.luau`](src/ReplicatedStorage/Shared/MonetizationConfig.luau):
+
+- **Impulse Survival Windows (Live Server-Validated Windows Only):** `EMERGENCY_REVIVE` (39 R$, 8s window — new players start with 1 Free Revive Ticket), `PANIC_TITAN_SHIELD` (25 R$, 5s window), `PANIC_UNO_REFLECT` (49 R$, 5s rival-aim window).
+- **Anti-Churn Capped OP Powers (`1 OP / round / player`):** `OP_PERFECT_21` (35 R$, max 2/match, Charge Phase only), `OP_XRAY_VISION` (29 R$), `OP_EMP_NUKE` (99 R$, max 1/round table-wide; fatal hits still honor human 8s Defib Revive), `REVENGE_BOUNTY` (19 R$).
+- **Social Boosts & Bundles:** `STARTER_PACK` (79 R$, strictly one-time), `SERVER_2X_VOLTS` (45 R$, 15-min server-wide 2X party boost).
+- **Permanent Gamepasses:** `VIP_HIGH_VOLTAGE` (299 R$), `EXTRA_GADGET_SLOT` (199 R$), `POD_ODDS_TRACKER` (149 R$).
+
+---
+
+## 5. Stage-Gate Studio Documentation (`docs/`)
+- [`docs/REPO_AUDIT.md`](docs/REPO_AUDIT.md) — Gate 0 baseline audit & defect inventory
+- [`docs/GDD.md`](docs/GDD.md) — Gate 1 Game Design Document (core loop, gadgets, modifiers, Overtime Boss, economy)
+- [`docs/REVIEW_LOG.md`](docs/REVIEW_LOG.md) — Gate 1 Greenlight Review Board audit, 15 mandates & 6 rejected ideas
+- [`docs/QA_REPORT.md`](docs/QA_REPORT.md) — Gate 4 adversarial Security, Optimization & QA findings & fixes (`15/15` mandates PASS)
+- [`docs/STUDIO_LOG.md`](docs/STUDIO_LOG.md) — Full Stage-Gate handoff ledger, Rejected Ideas Register & Executive Producer Sign-Off
+- [`docs/COUNCIL_1000_SUGGESTIONS.md`](docs/COUNCIL_1000_SUGGESTIONS.md) — 12-Agent Council 1,000-suggestion & 100-question matrix
+
+---
+
+## 6. Build & Automated Verification Gate
 ```bash
-python3 scripts/build_rbxlx.py          # Regenerate VoltageCircle.rbxlx from src/
-python3 tests/verify_roblox_project.py  # Run ToS audit, Luau checks, RBXLX & gameplay tests
+python3 scripts/build_rbxlx.py          # Rebuild VoltageCircle.rbxlx (14 embedded Luau scripts)
+python3 tests/verify_roblox_project.py  # Run 21-pattern ToS audit, --!strict, zero-stub, security, RBXLX & edge-case tests
 ```

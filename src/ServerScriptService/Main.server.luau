@@ -1,7 +1,8 @@
 --!strict
 -- Main.server.luau
--- Server bootstrapper for VOLTAGE CIRCLE v2.0 (Council Edition)
--- Includes per-player RemoteEvent rate limiting & payload sanitization for 300+ CCU anti-exploit safety.
+-- Server bootstrapper for VOLTAGE CIRCLE v3.0 (Gold Master)
+-- Enforces per-player RemoteEvent rate limiting, strict payload validation, OP eligibility checks,
+-- and F2P Volts Cosmetics Shop routing.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -14,7 +15,7 @@ local MatchmakingService = require(script.Parent:WaitForChild("MatchmakingServic
 local MonetizationService = require(script.Parent:WaitForChild("MonetizationService"))
 local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
 
--- 1. Create Remotes & Build 3D Lobby + 3 Voltage Arenas
+-- 1. Create Remotes & Build 3D Neon Social Lobby + Spectator Sky-Bridge + 3 Voltage Arenas
 local remotes = Remotes.Get()
 local arenas, queuePads, lobbySpawn = ArenaBuilder.BuildWorld()
 
@@ -22,7 +23,18 @@ local arenas, queuePads, lobbySpawn = ArenaBuilder.BuildWorld()
 PlayerDataService.Init()
 MonetizationService.Init()
 
--- 3. Wire Robux Power Grant Callback -> Active Table Controller
+-- 3. Wire Pre-Purchase Eligibility Gate & Robux Power Grant Callback -> Active Table Controller
+MonetizationService.SetCanPurchaseCallback(function(player: Player, productKey: string): (boolean, string?)
+	local ctrl = MatchmakingService.FindPlayerController(player)
+	if not ctrl then
+		return false, "Join an Arena match first to activate combat powers!"
+	end
+	if ctrl.CanUseMonetizationPower then
+		return ctrl:CanUseMonetizationPower(player, productKey)
+	end
+	return true, nil
+end)
+
 MonetizationService.SetPowerGrantCallback(function(player: Player, productKey: string): boolean
 	local ctrl = MatchmakingService.FindPlayerController(player)
 	if not ctrl then
@@ -51,29 +63,48 @@ local function isRateAllowed(player: Player): boolean
 	return w.count <= 8
 end
 
+local function isCleanShortString(v: any, maxLen: number): boolean
+	return type(v) == "string" and #v > 0 and #v <= maxLen
+end
+
 -- 6. Route Client Actions securely on Server
 remotes.PlayerAction.OnServerEvent:Connect(function(player: Player, payload: any)
 	if not isRateAllowed(player) then
 		return
 	end
-	if type(payload) ~= "table" or type(payload.type) ~= "string" then
+	if type(payload) ~= "table" or not isCleanShortString(payload.type, 32) then
 		return
 	end
-	local act = payload.type
+	local act: string = payload.type
 	if act == "AUTO_MATCH" then
 		MatchmakingService.AutoMatch(player)
 		return
-	elseif act == "JOIN_QUEUE" and type(payload.modeId) == "string" then
+	elseif act == "JOIN_QUEUE" and isCleanShortString(payload.modeId, 16) then
 		MatchmakingService.JoinQueue(player, payload.modeId)
 		return
 	elseif act == "LEAVE_QUEUE" then
 		MatchmakingService.LeaveQueue(player)
 		return
-	elseif act == "BUY_GAMEPASS" and type(payload.gamepassKey) == "string" then
+	elseif act == "BUY_GAMEPASS" and isCleanShortString(payload.gamepassKey, 32) then
 		MonetizationService.PromptGamepass(player, payload.gamepassKey)
 		return
-	elseif act == "BUY_GLOBAL_PRODUCT" and type(payload.productKey) == "string" then
-		MonetizationService.PromptProduct(player, payload.productKey)
+	elseif act == "BUY_GLOBAL_PRODUCT" and isCleanShortString(payload.productKey, 32) then
+		if MonetizationService.IsGlobalProduct(payload.productKey) then
+			MonetizationService.PromptProduct(player, payload.productKey)
+		end
+		return
+	elseif act == "REQUEST_COSMETICS" then
+		MatchmakingService.SendCosmeticSnapshot(player)
+		return
+	elseif act == "BUY_EQUIP_COSMETIC" and isCleanShortString(payload.category, 12) and isCleanShortString(payload.itemId, 32) then
+		local isVip = MonetizationService.HasGamepass(player, "VIP_HIGH_VOLTAGE")
+		local ok, msg = PlayerDataService.BuyOrEquipCosmetic(player, payload.category, payload.itemId, isVip)
+		remotes.BannerToast:FireClient(
+			player,
+			msg,
+			if ok then Color3.fromRGB(34, 197, 94) else Color3.fromRGB(249, 115, 22)
+		)
+		MatchmakingService.NotifyCosmeticChanged(player)
 		return
 	end
 
@@ -83,4 +114,4 @@ remotes.PlayerAction.OnServerEvent:Connect(function(player: Player, payload: any
 	end
 end)
 
-print("[VOLTAGE CIRCLE v2.0] Council Edition booted — 3 Arenas, Modifiers, Bounties, Cosmetics & Anti-Spam active!")
+print("[VOLTAGE CIRCLE v3.0] Gold Master booted — 3 Arenas, Volts Cosmetics Shop, Capped OP Powers & Anti-Exploit Active!")

@@ -2,8 +2,8 @@
 -- MatchmakingService.luau
 -- Dual-Layer Auto-Matchmaking built for 300+ CCU liquidity:
 -- 1. In-Server Instant Queue Pads & Auto-Play Button (8s countdown + automatic R15 AI Bot backfill).
--- 2. Cross-Server Global Matchmaking via MemoryStoreService + TeleportService:ReserveServer
---    so players on smaller servers merge into full PvP lobbies seamlessly!
+-- 2. Retry-hardened Cross-Server Global Matchmaking via MemoryStoreService + TeleportService:ReserveServer
+--    with TeleportInitFailed recovery and live Volts Cosmetic sync!
 
 local MemoryStoreService = game:GetService("MemoryStoreService")
 local Players = game:GetService("Players")
@@ -16,6 +16,7 @@ local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 
 local ArenaBuilder = require(script.Parent:WaitForChild("ArenaBuilder"))
+local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
 local TableMatchController = require(script.Parent:WaitForChild("TableMatchController"))
 
 type QueueEntry = {
@@ -32,12 +33,28 @@ local controllers: { any } = {}
 local queuePads: { ArenaBuilder.QueuePadRig } = {}
 local globalQueueMap: MemoryStoreSortedMap? = nil
 
+local function retryAsync(attempts: number, baseDelaySec: number, fn: () -> any): (boolean, any)
+	local lastErr: any = nil
+	for attempt = 1, attempts do
+		local ok, res = pcall(fn)
+		if ok then
+			return true, res
+		end
+		lastErr = res
+		if attempt < attempts then
+			task.wait(baseDelaySec * (2 ^ (attempt - 1)) + (math.random() * 0.12))
+		end
+	end
+	return false, lastErr
+end
+
 local function initGlobalQueue()
 	if RunService:IsStudio() then
 		return
 	end
-	pcall(function()
+	retryAsync(2, 0.4, function()
 		globalQueueMap = MemoryStoreService:GetSortedMap("VoltageCircle_GlobalQueue_v1")
+		return true
 	end)
 end
 
@@ -78,6 +95,25 @@ local function notifyQueueClients(modeId: string)
 	end
 end
 
+function MatchmakingService.SendCosmeticSnapshot(player: Player)
+	if not player.Parent then
+		return
+	end
+	local snap = PlayerDataService.GetCosmeticState(player)
+	Remotes.Get().MatchmakingUpdate:FireClient(player, {
+		cosmeticSync = true,
+		cosmetics = snap,
+	})
+end
+
+function MatchmakingService.NotifyCosmeticChanged(player: Player)
+	MatchmakingService.SendCosmeticSnapshot(player)
+	local ctrl = MatchmakingService.FindPlayerController(player)
+	if ctrl and ctrl.RefreshPlayerCosmetics then
+		ctrl:RefreshPlayerCosmetics(player)
+	end
+end
+
 function MatchmakingService.FindPlayerController(player: Player): any?
 	for _, ctrl in ipairs(controllers) do
 		if ctrl.active and ctrl:GetContestantByPlayer(player) then
@@ -104,6 +140,15 @@ function MatchmakingService.LeaveQueue(player: Player)
 			q.countdownEndsAt = nil
 		end
 	end
+	if globalQueueMap then
+		local key = modeId .. "_" .. tostring(player.UserId)
+		task.spawn(function()
+			retryAsync(2, 0.3, function()
+				(globalQueueMap :: MemoryStoreSortedMap):RemoveAsync(key)
+				return true
+			end)
+		end)
+	end
 	if player.Parent then
 		Remotes.Get().MatchmakingUpdate:FireClient(player, { queued = false })
 	end
@@ -129,15 +174,17 @@ function MatchmakingService.JoinQueue(player: Player, modeId: string)
 		q.countdownEndsAt = os.clock() + GameConfig.QUEUE_COUNTDOWN_SEC
 	end
 
-	-- Publish ticket into MemoryStoreService for cross-server auto-matchmaking awareness
+	-- Publish ticket into MemoryStoreService with bounded retries for cross-server awareness
 	if globalQueueMap then
+		local key = targetMode .. "_" .. tostring(player.UserId)
 		task.spawn(function()
-			pcall(function()
+			retryAsync(2, 0.35, function()
 				(globalQueueMap :: MemoryStoreSortedMap):SetAsync(
-					targetMode .. "_" .. tostring(player.UserId),
+					key,
 					{ userId = player.UserId, jobId = game.JobId, mode = targetMode },
 					20
 				)
+				return true
 			end)
 		end)
 	end
@@ -151,7 +198,7 @@ function MatchmakingService.JoinQueue(player: Player, modeId: string)
 	end
 end
 
--- Auto-Matchmaking: picks the fullest active queue automatically (so players get human PvP fastest!)
+-- Auto-Matchmaking: picks the fullest active queue automatically (fastest human PvP!)
 function MatchmakingService.AutoMatch(player: Player)
 	local bestMode = "CLASSIC"
 	local bestCount = -1
@@ -184,19 +231,64 @@ function MatchmakingService.LaunchQueue(modeId: string)
 	-- If all 3 tables in this server are full (18+ players!), reserve a fresh match server via TeleportService!
 	if not freeCtrl then
 		local batch: { Player } = {}
-		for i = 1, math.min(meta.seats, #q.players) do
+		for _ = 1, math.min(meta.seats, #q.players) do
 			local p = table.remove(q.players, 1) :: Player
 			playerQueueMode[p.UserId] = nil
-			table.insert(batch, p)
+			if p.Parent then
+				table.insert(batch, p)
+			end
 		end
 		if #q.players == 0 then
 			q.countdownEndsAt = nil
 		end
-		if not RunService:IsStudio() and #batch > 0 then
-			pcall(function()
-				local code = TeleportService:ReserveServer(game.PlaceId)
-				TeleportService:TeleportToPrivateServer(game.PlaceId, code, batch)
-			end)
+		if #batch > 0 then
+			if RunService:IsStudio() then
+				-- Graceful Studio feedback when all 3 local tables are occupied
+				for _, p in ipairs(batch) do
+					Remotes.Get().MatchmakingUpdate:FireClient(p, { queued = false })
+					Remotes.Get().BannerToast:FireClient(
+						p,
+						"All 3 Arenas are busy — spectate from the Sky-Bridge or retry in a moment!",
+						Color3.fromRGB(249, 115, 22)
+					)
+				end
+			else
+				-- Spawn overflow teleport asynchronously so 1Hz matchmaking loop never stalls (fixes CONC-05)
+				task.spawn(function()
+					local okReserve, code = retryAsync(3, 0.5, function()
+						return TeleportService:ReserveServer(game.PlaceId)
+					end)
+					if okReserve and type(code) == "string" then
+						local okTp = retryAsync(2, 0.6, function()
+							TeleportService:TeleportToPrivateServer(game.PlaceId, code, batch)
+							return true
+						end)
+						if not okTp then
+							for _, p in ipairs(batch) do
+								if p.Parent then
+									Remotes.Get().MatchmakingUpdate:FireClient(p, { queued = false })
+									Remotes.Get().BannerToast:FireClient(
+										p,
+										"Overflow server busy — please tap PLAY NOW again!",
+										Color3.fromRGB(249, 115, 22)
+									)
+								end
+							end
+						end
+					else
+						for _, p in ipairs(batch) do
+							if p.Parent then
+								Remotes.Get().MatchmakingUpdate:FireClient(p, { queued = false })
+								Remotes.Get().BannerToast:FireClient(
+									p,
+									"Matchmaking servers busy — tap PLAY NOW to retry!",
+									Color3.fromRGB(249, 115, 22)
+								)
+							end
+						end
+					end
+				end)
+			end
 		end
 		updatePadDisplays()
 		return
@@ -232,6 +324,19 @@ function MatchmakingService.Init(arenas: { ArenaBuilder.ArenaRig }, pads: { Aren
 		table.insert(controllers, ctrl)
 	end
 
+	-- Teleport failure recovery so players never get stuck in a limbo queue
+	TeleportService.TeleportInitFailed:Connect(function(player: Player, _result: Enum.TeleportResult, _errMsg: string)
+		if player and player.Parent then
+			playerQueueMode[player.UserId] = nil
+			Remotes.Get().MatchmakingUpdate:FireClient(player, { queued = false })
+			Remotes.Get().BannerToast:FireClient(
+				player,
+				"Teleport retry needed — returned safely to Lobby!",
+				Color3.fromRGB(249, 115, 22)
+			)
+		end
+	end)
+
 	-- Wire physical Queue Pad touch zones in the Neon Lobby!
 	local debounce: { [number]: number } = {}
 	for _, padRig in ipairs(queuePads) do
@@ -253,8 +358,17 @@ function MatchmakingService.Init(arenas: { ArenaBuilder.ArenaRig }, pads: { Aren
 		end)
 	end
 
+	Players.PlayerAdded:Connect(function(player)
+		task.delay(1.2, function()
+			if player.Parent then
+				MatchmakingService.SendCosmeticSnapshot(player)
+			end
+		end)
+	end)
+
 	Players.PlayerRemoving:Connect(function(player)
 		MatchmakingService.LeaveQueue(player)
+		debounce[player.UserId] = nil
 	end)
 
 	-- 1Hz Matchmaking heartbeat: advances countdowns and launches with Bot backfill at 0s!

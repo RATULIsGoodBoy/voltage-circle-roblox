@@ -18,6 +18,25 @@ local GameConfig = {
 	PANIC_PROMPT_SEC = 5, -- Impulse survival window when targeted at 1 Heart or Overloaded
 	REVIVE_WINDOW_SEC = 8, -- Second-chance defibrillator window when dropping to 0 Hearts
 	ROUND_INTERMISSION_SEC = 3,
+	ANTICIPATION_PAUSE_SEC = 0.55, -- Tension drumroll pause before Plasma Pod discharge
+	TAUNT_COOLDOWN_SEC = 2.0, -- Anti-spam cooldown for Quick-Taunt speech bubbles
+	ALLOWED_TAUNTS = {
+		["IT'S LIVE!"] = true,
+		["PURE DUD!"] = true,
+		["GOT 21 GW!"] = true,
+		["ZAP ME!"] = true,
+	},
+
+	-- Anti-Churn OP Power Caps (enforced server-side by Greenlight Mandate GL-MON-01)
+	MAX_EMP_NUKES_PER_ROUND = 1, -- Table-wide cap per round so whales cannot wipe tables instantly
+	MAX_PERFECT_21_PER_MATCH = 2, -- Per-player match cap
+	MAX_OP_POWERS_PER_ROUND_PER_PLAYER = 1, -- Max 1 non-survival OP power per player per round
+
+	-- Overtime Boss Finale ("WARDEN OVERSEER") & Persistence Bounds
+	ENABLE_OVERTIME_BOSS = true,
+	OVERTIME_BOSS_HEARTS = 2,
+	OVERTIME_BOSS_REWARD_VOLTS = 150,
+	MAX_PROCESSED_RECEIPTS = 200, -- Bounded receipt ring buffer for DataStore safety
 
 	-- Multi-Table Server Capacity (3 arenas x 6 seats = 18 active players + lobby spectators)
 	ARENA_COUNT = 3,
